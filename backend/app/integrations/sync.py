@@ -27,7 +27,9 @@ SCOPES = {
         META_BASE
         + " instagram_basic instagram_content_publish instagram_manage_comments instagram_manage_messages"
     ).split(),
-    "Facebook": (META_BASE + " pages_manage_posts pages_manage_engagement").split(),
+    "Facebook": (
+        META_BASE + " pages_manage_posts pages_manage_engagement pages_messaging"
+    ).split(),
     "YouTube": [
         "https://www.googleapis.com/auth/youtube." + name
         for name in ("force-ssl", "upload")

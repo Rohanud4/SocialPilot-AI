@@ -339,13 +339,13 @@ def actions(db, c, m):
     capabilities = (m.decision or {}).get("capabilities", {})
     if (DEMO or env("ALLOW_MANUAL_MODERATION", "false").lower() == "true") and (
         a.platform != "Facebook"
-        or capabilities.get("can_hide")
+        or capabilities.get("can_hide") is not False
         or c.visibility == "Hidden"
     ):
         result.append("Restore" if c.visibility == "Hidden" else "Hide")
     if (
-        a.platform == "Instagram"
-        or (a.platform == "Facebook" and capabilities.get("can_remove"))
+        a.platform in ("Instagram", "YouTube")
+        or (a.platform == "Facebook" and capabilities.get("can_remove") is not False)
     ) and approved("moderate"):
         result.append("Delete")
     return result

@@ -576,6 +576,46 @@ def moderate(x):
         if x.product:
             c.product = x.product.id
         if (
+            eng.sentiment(cat, m) == "negative"
+            and (DEMO or approved("moderate"))
+            and x.cfg.auto_hide
+            and (DEMO or (x.msg.source_time and x.msg.source_time >= eng.later(-3600)))
+        ):
+            action = "delete"
+            c.status = "Queued"
+            r = add(x.db, Review(comment=c.id, action="Delete", actor="Policy"))
+            queue(x.db, "moderate", r.id)
+            x.auto_deleted = True
+            x.review = False
+            x.msg.status = "Processed"
+            if x.e.platform in ("Instagram", "Facebook") and (
+                DEMO
+                or (
+                    approved("reply")
+                    and not eng.unavailable(x.db, x.msg, "Private reply")
+                )
+            ):
+                dm_text = (
+                    provider.feedback_reply(x.lang, provider.reply(x.lang, 6, True))
+                    if x.e.platform == "Facebook"
+                    else provider.reply(x.lang, 6, True)
+                )
+                dm = add(
+                    x.db,
+                    Message(
+                        thread=x.th.id,
+                        event=x.event.id,
+                        kind="Private reply",
+                        sender="Policy",
+                        language=x.lang,
+                        body=seal(dm_text),
+                        status="Preview" if DEMO else "Queued",
+                        reply_key=eng.key(x.msg, "Private reply") if not DEMO else None,
+                    ),
+                )
+                if not DEMO:
+                    queue(x.db, "reply", dm.id)
+        elif (
             cat == "Spam"
             and (
                 (DEMO and rule == "Spam")
@@ -1040,7 +1080,12 @@ for a, b in zip(nodes, nodes[1:]):
     if a not in [memory, moderate, qualify, route]:
         g.add_edge(a.__name__, b.__name__)
 g.add_conditional_edges("memory", lambda s: "audit" if s["x"].stop else "language")
-g.add_conditional_edges("moderate", lambda s: "audit" if s["x"].review else "contact")
+g.add_conditional_edges(
+    "moderate",
+    lambda s: "audit"
+    if s["x"].review or getattr(s["x"], "auto_deleted", False)
+    else "contact",
+)
 g.add_conditional_edges("qualify", lambda s: "route" if s["x"].ready else "respond")
 g.add_conditional_edges("route", lambda s: "create" if s["x"].ready else "audit")
 g.add_edge("audit", END)

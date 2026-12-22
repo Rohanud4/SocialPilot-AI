@@ -150,9 +150,10 @@ def test_spam(client):
 def test_negative():
     with Session.begin() as db:
         db.get(Settings, 1).auto_hide = True
-    assert event("Damaged! poor service")["decision"]["moderation_action"] == "allow"
+    assert event("Damaged! poor service")["decision"]["moderation_action"] == "delete"
     with Session() as db:
-        assert not db.query(Job).count()
+        assert db.query(Job).filter_by(kind="moderate").count() == 1
+        assert db.query(Message).filter_by(kind="Private reply", sender="Policy").count() == 1
 
 
 def test_takeover(client):

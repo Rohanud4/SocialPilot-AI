@@ -53,7 +53,7 @@ class Decision(Input):
         "Threatening content",
         "Unclear content",
     ]
-    moderation_action: Literal["allow", "review", "hide"]
+    moderation_action: Literal["allow", "review", "hide", "delete"]
     confidence: float | None = Field(default=None, ge=0, le=1)
     requires_contact: bool
     contact_available: bool

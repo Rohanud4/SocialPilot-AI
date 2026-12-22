@@ -722,6 +722,8 @@ def reply(db, m):
         reason = eng.automatic_block(db, src, m.kind)
         if reason:
             raise ProviderError(reason)
+    elif m.sender == "Policy" and not approved("reply"):
+        raise ProviderError("Live reply permission is off.")
     release_snapshot(db)
     body = reveal(m.body)
     if m.kind == "Comment" and public_contact_request(body):
@@ -803,6 +805,17 @@ def moderate(db, r, c):
         raise ProviderError(blocked)
     release_snapshot(db)
     if a.platform == "YouTube":
+        if r.action == "Delete":
+            if not approved("moderate") and not (
+                r.authorized and env("ALLOW_MANUAL_MODERATION", "false").lower() == "true"
+            ):
+                raise ProviderError("Comment deletion unavailable.")
+            response = request(
+                "DELETE", YT + "comments", token(a), params={"id": key}
+            )
+            if response.status_code != 204:
+                raise Unknown("Unconfirmed moderation")
+            return "Deleted"
         if (
             not r.authorized
             or r.action not in ("Hide", "Restore")

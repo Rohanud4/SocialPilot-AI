@@ -220,9 +220,10 @@ def test_business_login(client, remote, monkeypatch, platform, external):
         assert a.external == external and a.page_id == "fb1" and a.status == "Connected"
         assert config.reveal(a.token) == "page-access"
         flags = sync.permissions(a)
-        assert flags["messengerUnavailable"] == (platform == "Facebook")
+        assert not flags["messengerUnavailable"]
         assert "pages_messaging" not in flags["missing"]
-        assert "Messenger" not in flags["features"]
+        if platform == "Facebook":
+            assert "Messenger" in flags["features"]
         if platform == "Instagram":
             assert "DMs" in flags["features"]
     original = oauth.request
@@ -231,7 +232,10 @@ def test_business_login(client, remote, monkeypatch, platform, external):
         if url.endswith("/subscribed_apps"):
             if method == "GET":
                 return httpx.Response(200, json={"data": []})
-            assert kwargs["data"]["subscribed_fields"] == "feed"
+            assert set(kwargs["data"]["subscribed_fields"].split(",")) == {
+                "feed",
+                "messages",
+            }
             return httpx.Response(200, json={"success": True})
         return original(method, url, *args, **kwargs)
 

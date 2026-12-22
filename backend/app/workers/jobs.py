@@ -248,6 +248,19 @@ def finish(db, j, persist=False):
             obj.status = "Simulated" if DEMO else "Published"
             obj.error = ""
         elif j.kind == "moderate":
+            if review.action == "Delete":
+                src = db.get(Message, obj.message)
+                if (
+                    src
+                    and db.query(Message)
+                    .filter(
+                        Message.event == src.event,
+                        Message.kind == "Private reply",
+                        Message.status.in_(["Queued", "AI Generated", "Sending"]),
+                    )
+                    .first()
+                ):
+                    raise api.Wait("Waiting for private DM before deleting comment.")
             obj.status = api.moderate(db, review, obj)
             if not DEMO:
                 obj.visibility = obj.status

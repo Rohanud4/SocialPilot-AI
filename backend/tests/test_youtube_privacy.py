@@ -150,9 +150,7 @@ def test_missing_source_does_not_pause_other_replies(channel, monkeypatch):
     assert not db.query(Review).count()
 
 
-@pytest.mark.parametrize(
-    "action,authorized", [("Hide", False), ("Delete", True), ("Reject", True)]
-)
+@pytest.mark.parametrize("action,authorized", [("Hide", False), ("Reject", True)])
 def test_adapter_denies_destructive_or_automatic_action(
     channel, action, authorized, monkeypatch
 ):
