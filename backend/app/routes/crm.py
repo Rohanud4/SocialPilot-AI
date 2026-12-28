@@ -2,29 +2,33 @@
 
 import csv
 import io
+from collections import Counter
 from datetime import date, datetime
-from zoneinfo import ZoneInfo
 from typing import Literal
+from zoneinfo import ZoneInfo
+
 from pydantic import Field
-from app.routes.api import api, DB, auth, admin, get
+from sqlalchemy import func
+
+from app.core.config import reveal, seal
 from app.models import (
     Account,
     Audit,
-    Customer,
-    Thread,
-    Message,
     Consent,
-    Lead,
-    Notice,
+    Customer,
     Dept,
-    Product,
     Job,
+    Lead,
+    Message,
+    Notice,
+    Product,
+    Thread,
 )
+from app.routes.api import DB, admin, api, auth, get
 from app.schemas import Input
-from app.core.config import reveal, seal
-from app.services.security import require, mask, phone
+from app.services.interests import pending
 from app.services.notification import blockers, cancel_pending
-from sqlalchemy import func
+from app.services.security import mask, phone, require
 
 
 class Filters(Input):
@@ -35,6 +39,9 @@ class Filters(Input):
     start: date | None = None
     end: date | None = None
     status: str = ""
+    source: Literal["", "DM", "Comment"] = ""
+    product: str = ""
+    oldest: bool = False
     page: int = Field(default=1, ge=1)
     size: int = Field(default=15, ge=1, le=100)
 
@@ -90,7 +97,44 @@ def directory(db, u, d):
     )
     departments = {v.id: v for v in db.query(Dept)}
     products = {v.id: v.name for v in db.query(Product)}
+    sources = dict(
+        db.query(Message.event, Message.kind)
+        .join(Lead, Lead.event == Message.event)
+        .filter(Message.sender == "Customer")
+        .all()
+    )
+    related = (
+        {
+            lid
+            for (lid,) in db.query(Message.interest_lead).filter_by(
+                sender="Customer", kind=d.source
+            )
+            if lid
+        }
+        if d.source
+        else set()
+    )
     out = []
+    stats = {}
+    for tid, first, last, count, products_count, first_event in (
+        db.query(
+            Message.thread,
+            func.min(Message.created),
+            func.max(Message.created),
+            func.count(Message.id),
+            func.count(func.distinct(Message.interest_product)),
+            func.min(Message.event),
+        )
+        .filter(Message.sender == "Customer")
+        .group_by(Message.thread)
+    ):
+        stats[tid] = dict(
+            first=first,
+            latest=last,
+            interactions=count,
+            interests=products_count,
+            firstEvent=first_event,
+        )
     for c, a, t, l, n in q.order_by(
         (Lead.id if d.mode == "leads" else Thread.updated).desc(), Customer.id.desc()
     ):
@@ -98,7 +142,9 @@ def directory(db, u, d):
         if d.mode == "contacts":
             if not number:
                 continue
-            if t.pending or t.intake != "Completed":
+            if (t.pending or t.intake != "Completed") and not (
+                l and l.status == "Pending Consent"
+            ):
                 l = n = None
         stamp = l.created if d.mode == "leads" else t.updated
         when = datetime.fromisoformat(stamp).astimezone(ZoneInfo("Asia/Kolkata"))
@@ -109,7 +155,9 @@ def directory(db, u, d):
             if d.mode == "leads"
             else t.department or (l.department if l else None)
         )
-        intake = "Completed" if l else t.intake
+        intake = (
+            "Awaiting consent" if l and pending(l) else "Completed" if l else t.intake
+        )
         if intake == "New inquiry" and number:
             intake = (
                 "Awaiting consent" if c.consent != "yes" else "Collecting information"
@@ -129,11 +177,20 @@ def directory(db, u, d):
         if state == "Read":
             state = "Delivered"
         error = n.error if n else ""
-        if n and n.status == "Pending":
+        if n and n.status == "Pending" and db.query(Job.id).filter_by(
+            kind="notify", target=n.id
+        ).first():
             error = blockers(db, departments[n.department], l) or error
         if state == "Pending" and error and n and not n.external:
             state = "Pending Configuration"
         item = dict(
+            history=stats.get(t.id, {}),
+            returning=bool(
+                c.verified_root
+                or (l and stats.get(t.id, {}).get("firstEvent", l.event) != l.event)
+                or (not l and stats.get(t.id, {}).get("interactions", 0) > 1)
+            ),
+            source=sources.get(l.event, "") if l else "",
             intake=intake,
             summary=l.summary if l else t.summary,
             id=c.id,
@@ -142,7 +199,7 @@ def directory(db, u, d):
             username=username,
             platform=a.platform,
             phone=number,
-            consent=c.consent,
+            consent="unknown" if l and pending(l) and c.consent != "no" else c.consent,
             consentAt=consent_dates.get(c.id),
             language=((l.capture or {}).get("language") if l else None) or c.language,
             platformCustomerId=c.external if u.role == 1 else "",
@@ -171,7 +228,17 @@ def directory(db, u, d):
             not in " ".join(str(v) for v in item.values()).casefold()
         ):
             continue
+        if (
+            d.source
+            and item["source"] != d.source
+            and item["lead"] not in related
+            or d.product
+            and d.product.casefold() not in (item["product"] or "").casefold()
+        ):
+            continue
         out.append(item)
+    if d.oldest:
+        out.reverse()
     return out
 
 
@@ -189,7 +256,18 @@ def search(d: Filters, u=auth, db=DB):
                 department=u.department,
             )
         )
-    return dict(total=len(rows), rows=page)
+    result = dict(total=len(rows), rows=page)
+    if d.mode == "leads":
+        result["counts"] = Counter(
+            v
+            for item in rows
+            for v in (item["source"], item["platform"], item["status"])
+            if v
+        )
+        result["byProduct"] = Counter(
+            item["product"] or "Unknown Product" for item in rows
+        )
+    return result
 
 
 @api.post("/crm/export")

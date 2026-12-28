@@ -2,5 +2,9 @@
 !requirements.txt
 !app
 !migrations
+!data
+data/*
+!data/gbru_all_products.csv
+!data/socialpilot_response_dataset.csv
 !alembic.ini
 **/__pycache__

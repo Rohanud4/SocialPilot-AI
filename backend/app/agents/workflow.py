@@ -1,13 +1,12 @@
-import re
 import logging
+import re
 from threading import RLock
 from types import SimpleNamespace
 
 from langgraph.graph import END, START, StateGraph
 from sqlalchemy.exc import IntegrityError
 
-from app.agents import provider, page_replies
-from app.services import collection, capture
+from app.agents import page_replies, provider
 from app.core.config import DEMO, approved, env, reveal, seal
 from app.models import (
     Account,
@@ -32,8 +31,9 @@ from app.models import (
 )
 from app.schemas import Decision
 from app.schemas import Incoming as Incoming
-from app.services import engagement as eng, automation
-from app.services.notification import notification, cancel_pending
+from app.services import automation, capture, collection, comment_intake, interests
+from app.services import engagement as eng
+from app.services.notification import cancel_pending, notification
 from app.services.security import (
     add,
     mask,
@@ -58,6 +58,8 @@ def validate(x):
     )
     x.cfg = x.db.get(Settings, 1)
     channel = automation.channel(x.db, x.a, e.kind)
+    if e.kind == "Comment" and e.platform in ("Facebook", "Instagram"):
+        x.comment_contact = comment_intake.contact_details(e.text)
     x.analysis_text = automation.analysis_text(channel, e.text)
     if e.platform == "YouTube":
         # Keep the original provider body and event identity intact.
@@ -154,6 +156,7 @@ def memory(x):
             }
             for m in reversed(turns)
         ]
+    x.returning = bool(x.history or x.c.phone or x.c.verified_root)
     capture.begin(x)
     th.last = mask(e.text)[:140]
     th.unread += 1
@@ -177,7 +180,8 @@ def memory(x):
         if e.kind == "Comment"
         else None
     )
-    if not x.comment and (x.t in no or collection.declined(x.t) or e.consent == "no"):
+    x.refused = not x.comment and (x.t in no or collection.declined(x.t) or e.consent == "no")
+    if x.refused:
         cancel_pending(db, c)
         c.consent = "no"
         c.phone = ""
@@ -216,6 +220,14 @@ def memory(x):
             )
         )
     x.stop = th.owner != "AI" or not x.cfg.enabled
+    if (not x.stop and th.intake == "Completed" and not th.pending
+            and c.consent == "yes" and re.fullmatch(
+                r"(?:ok(?:ay)?|yes|thanks?|thank you|धन्यवाद|👍|🙏|❤|❤️)[ !.]*", x.t)
+            and db.query(Lead.id).filter(Lead.thread == th.id,
+                Lead.capture["finalMessage"].as_integer().isnot(None)).first()):
+        x.stop = True
+        x.msg.status = "Processed"
+        return "Completed callback"
     if x.stop:
         store_private_number(x)
         if x.comment:
@@ -281,8 +293,18 @@ def language(x):
     x.mode = "Rules"
     try:
         # Contact-only turns carry no new intent and need no external inference.
-        if not x.short and not public_number(x.analysis_text):
-            x.model = provider.analyze(mask(x.analysis_text), x.history)
+        if not x.short and (
+            not public_number(x.analysis_text)
+            or (comment_intake.active(x) and not public_number(mask(x.analysis_text)))
+        ):
+            from app.services.catalogue_data import guidance
+            from app.models import ResponseExample
+
+            examples = guidance(x.db, mask(x.analysis_text), provider.detect(x.t)) if (
+                x.db.query(ResponseExample.id).first()
+            ) else []
+            x.model = (provider.analyze(mask(x.analysis_text), x.history, examples)
+                       if examples else provider.analyze(mask(x.analysis_text), x.history))
         if x.model:
             x.mode = env("AI_PROVIDER", "gemini")
     except Exception as exc:
@@ -432,6 +454,7 @@ def intent(x):
         not x.product
         and not extracted
         and th.product
+        and not x.comment
         and x.e.platform != "YouTube"
         and (x.cont or th.intake != "Completed")
     ):
@@ -446,6 +469,10 @@ def intent(x):
         if len(products) > 1:
             x.label = ", ".join(products)[:160]
             x.product = None
+    if x.e.platform in ("Facebook", "Instagram") and (
+        x.comment or (x.product and th.product != x.product.id and not x.short)
+    ):
+        x.cont = False
     x.query = th.query if x.cont else mask(x.e.text)[:400]
     if x.number and not x.cont:
         x.query = x.intent + " · " + mask(x.e.text)[:350]
@@ -458,6 +485,22 @@ def intent(x):
         x.intent = "General Support"
         x.cont = False
     x.msg.intent = x.intent
+    from app.services.direct_consent import permitted, unsafe
+
+    x.direct_number = permitted(x.e.text) if x.c.consent != "no" else ""
+    if x.dm and x.number and unsafe(x.t):
+        x.number = ""
+    if x.direct_number and x.intent in ("General Support", "Feedback") and not th.manual:
+        x.intent = x.msg.intent = "Sales"
+        x.dep = db.get(Dept, 1)
+        x.cont = False
+    x.direct_yt = bool(
+        x.e.platform == "YouTube" and x.comment and x.direct_number
+        and x.intent in ("Sales", "Complaints") and not x.th.manual
+        and (not x.c.phone or reveal(x.c.phone) == x.direct_number)
+        and not x.c.external.startswith(("unavailable-", "expired-"))
+    )
+    comment_intake.complaint_followup(x)
     return x.intent
 
 
@@ -537,12 +580,12 @@ def moderate(x):
             x.ig_contact = "@" + profiles[0].name
     x.review = (
         bool(x.comment and x.e.platform != "YouTube" and phone(x.e.text))
-        or (x.youtube_phone and not x.ig_contact)
+        or (x.youtube_phone and not x.ig_contact and not x.direct_yt)
         or (
             x.e.platform == "YouTube"
             and not DEMO
             and x.intent == "Sales"
-            and not x.ig_contact
+            and not x.ig_contact and not x.direct_yt
             and not env("CONTACT_URL", "").startswith("https://")
         )
         or cat
@@ -576,7 +619,9 @@ def moderate(x):
         if x.product:
             c.product = x.product.id
         if (
-            cat == "Spam"
+            not hasattr(x, "cp")
+            and (DEMO or x.e.platform not in ("Instagram", "Facebook"))
+            and cat == "Spam"
             and (
                 (DEMO and rule == "Spam")
                 or (confidence is not None and confidence >= 0.9)
@@ -653,23 +698,43 @@ def contact(x):
     c = x.c
     e = x.e
     x.invalid = False
+    x.explicit = False
+    if x.direct_yt:
+        x.number = x.direct_number
+        c.phone, c.consent = seal(x.number), "yes"
+        x.db.add(Consent(customer=c.id, decision="yes", source=e.event,
+                         created=x.msg.source_time))
+        x.explicit = True
+        x.decision.contact_available = True
+        return "Explicit callback consent"
     if x.capture:
         number = x.number
         answer = re.sub(r"[+\d\s()./-]+", " ", x.t).strip(" ,!?.") if number else x.t
         choice = e.consent
-        if x.t in no or collection.declined(x.t) or choice == "no":
+        prompt_id = capture.contextual_request(x)
+        if x.refused:
             choice = "no"
+        elif number and x.direct_number == number:
+            choice = "yes"
+        elif prompt_id:
+            choice = "yes"
         elif (answer in yes and (x.th.pending or c.phone) and collection.asked(x)) or (
             number
             and re.search(
-                r"\b(?:please call me|call me|i consent|you can call me|call karo)\b|कॉल करा|कॉल करें",
+                r"\b(?:please call me|call me|you can call me|call karo)\b|कॉल करा|कॉल करें",
                 x.t,
             )
             and not re.search(r"don't|do not|never|nahi|मत |नको", x.t)
         ):
             choice = "yes"
+        if number and choice == "unknown" and not x.short and not capture.contact_only(x.t):
+            # A number in an order reference or third-party message is not a callback number.
+            x.number = number = ""
         if choice != "no":
             store_private_number(x, choice)
+        x.explicit = choice == "yes" and bool(
+            number or collection.asked(x) or e.consent == "yes"
+        )
         if not number and (
             len(re.sub(r"\D", "", x.t)) >= 7
             or (x.short and any(c.isdigit() for c in x.t))
@@ -678,15 +743,36 @@ def contact(x):
             x.invalid = True
         if (choice == "no" and c.consent != "no") or (
             choice == "yes"
-            and (c.phone or x.th.pending)
+            and (c.phone or x.th.pending or (number and x.explicit))
             and not x.invalid
-            and c.consent != "yes"
+            and (c.consent != "yes" or prompt_id or (x.explicit and x.th.pending))
         ):
             c.consent = choice
             if choice == "no":
                 c.phone = ""
             x.db.add(Consent(customer=c.id, decision=choice, source=x.e.event))
+            prior = collection.last_private(x) if choice == "yes" else None
+            if (prior and prior.external and prior.status in ("Sent", "Delivery Verified", "Delivered", "Read")
+                    and (prior.decision or {}).get("callbackScope") == capture.scope(x)
+                    and x.th.pending):
+                x.callback_grant = {"callbackScope": capture.scope(x), "requestId": prompt_id,
+                                    "consentEvent": x.event.id, "consentCustomer": c.id}
+                x.msg.decision = {**(x.msg.decision or {}), **x.callback_grant}
     x.decision.contact_available = bool(c.phone and c.consent == "yes")
+    if x.capture and x.decision.contact_available and not x.explicit:
+        consent = x.db.query(Consent).filter_by(customer=c.id).order_by(Consent.id.desc()).first()
+        proof = x.db.query(Message).filter_by(thread=x.th.id, external=consent.source,
+            sender="Customer").first() if consent else None
+        grant = (proof.decision or {}) if proof else {}
+        if grant.get("callbackScope"):
+            if grant["callbackScope"] != capture.scope(x):
+                x.decision.contact_available = False
+                x.needs_product_consent = True
+            else:
+                x.callback_grant = {k: grant.get(k) for k in (
+                    "callbackScope", "requestId", "consentEvent", "consentCustomer")}
+    if hasattr(x, "support_ticket") and not x.explicit:
+        x.decision.contact_available = False
     return (
         "Invalid number"
         if x.invalid
@@ -697,9 +783,32 @@ def contact(x):
 def qualify(x):
     th = x.th
     x.ready = False
+    if x.direct_yt:
+        th.query = x.query
+        th.summary = collection.summary(x.intent, x.label, x.query)
+        th.intake = "Ready for handover"
+        x.ready = True
+        return "Qualified with explicit consent"
+    if hasattr(x, "case"):
+        return "Comment case recorded"
     capture.prepare(x)
     if x.dm and not x.capture:
         return "Private capture disabled"
+    if (
+        interests.sales(x)
+        and not x.invalid
+        and x.c.consent != "no"
+        and (x.product or x.comment or x.th.pending == "Sales" or x.explicit)
+    ):
+        lead = interests.register(x, x.dep.id if not x.dm or x.policy.assign else None)
+        if lead and (
+            not interests.covered(x, lead) and not x.explicit or lead.thread != th.id
+        ):
+            x.decision.contact_available = False
+            x.needs_product_consent = True
+        elif x.product and not lead and not x.explicit and x.c.phone:
+            x.decision.contact_available = False
+            x.needs_product_consent = True
     if x.e.platform == "YouTube":
         # Keep context on the public message only. Never use a stored phone or
         # consent to open a lead from a YouTube comment.
@@ -804,14 +913,16 @@ def route(x):
 
 
 def create(x):
-    x.lead = collection.existing(x)
+    x.lead = getattr(x, "interest", None) or collection.existing(x)
     x.th.intake = "Completed"
     if x.lead:
         if x.dm:
             if not (x.lead.summary or "").startswith(collection.REFERRAL):
                 x.lead.summary = x.th.summary
-            x.lead.capture = capture.snapshot(x)
+            x.lead.capture = {**(x.lead.capture or {}), **capture.snapshot(x)}
         x.th.pending = ""
+        if interests.sales(x):
+            interests.confirm(x.lead)
         x.decision.next_action = "route"
         return x.lead.code
     x.lead = add(
@@ -821,7 +932,7 @@ def create(x):
             event=x.event.id,
             product=x.product.id if x.product else None,
             department=x.th.department,
-            capture=capture.snapshot(x) if x.dm else None,
+            capture=capture.snapshot(x) if x.dm or x.direct_yt else None,
             query=x.query,
             product_text=x.label,
             summary=x.th.summary,
@@ -830,6 +941,8 @@ def create(x):
     )
     if x.intent == "Complaints":
         x.db.add(Complaint(lead=x.lead.id))
+    if interests.sales(x):
+        interests.confirm(x.lead)
     x.th.pending = ""
     x.decision.next_action = "route"
     return x.lead.code
@@ -849,6 +962,10 @@ def respond(x):
         x.decision.next_action = "collect"
         idx = (
             7
+            if x.refused
+            else 6
+            if c.consent == "no" and x.e.platform in ("Instagram", "Facebook")
+            else 7
             if c.consent == "no"
             else 8
             if x.e.platform == "YouTube"
@@ -863,12 +980,6 @@ def respond(x):
             else 3
         )
     body = provider.reply(x.lang, idx, x.intent == "Complaints")
-    if x.ready and x.lang == "English":
-        body = (
-            "Sorry for the inconvenience. We’ve recorded your complaint."
-            if x.intent == "Complaints"
-            else "Thank you! We’ve recorded your inquiry."
-        )
     if x.comment and idx in (2, 3, 5):
         body = provider.reply(x.lang, 6, x.intent == "Complaints")
     if idx == 1 and x.intent == "Complaints":
@@ -886,12 +997,54 @@ def respond(x):
         body = page_replies.answer(x, body)
     body = collection.reply(x, body)
     body = capture.compose(x, body)
+    if hasattr(x, "case") and x.case.kind == "Lead":
+        details = (x.product.details or {}) if x.product else {}
+        if not x.product:
+            body = {
+                "English": "Which product would you like details about?",
+                "Hindi": "आप किस प्रोडक्ट की जानकारी चाहते हैं?",
+                "Marathi": "तुम्हाला कोणत्या उत्पादनाची माहिती हवी आहे?",
+                "Hinglish": "Aapko kaunsa product chahiye?",
+            }.get(x.lang, body)
+        elif x.case.category == "Price" and details.get("price"):
+            body = f"{x.product.name} — {details['currency']} {details['price']}"
     if x.e.platform == "YouTube":
         body = page_replies.youtube_reply(x, body)
+    if hasattr(x, "callback_ack"):
+        body = x.callback_ack
+    if (
+        x.model and x.model.customer_reply and x.intent in ("Feedback", "General Support")
+        and not x.decision.requires_contact and not x.ready and not x.comment
+        and not public_number(x.model.customer_reply)
+        and len(x.model.customer_reply) <= 500
+    ):
+        body = x.model.customer_reply
+    if x.product and x.intent == "Sales" and not x.ready:
+        from app.services.catalogue_data import product_answer
+
+        fact = product_answer(x.product, x.t, x.lang)
+        if fact and fact not in body:
+            body = fact + " " + body
+    final = getattr(x, "final_lead", None)
+    if x.ready and x.number and x.explicit and hasattr(x, "lead"):
+        final = x.lead
+    if final and final.department:
+        from app.services.catalogue_data import THANKS
+
+        if (final.capture or {}).get("finalMessage"):
+            x.msg.status = "Processed"
+            x.decision.customer_reply = ""
+            return "Already acknowledged"
+        body = THANKS["English"]
+        x.th.pending = ""
+        x.th.intake = "Completed"
     reason = eng.automatic_block(x.db, x.msg, x.e.kind)
+    if hasattr(x, "cp") and not x.cp.replies:
+        reason = "Comment replies disabled"
     if (
         x.e.platform == "YouTube"
         and x.intent == "Sales"
+        and not x.direct_yt
         and not x.ig_contact
         and not DEMO
     ):
@@ -924,8 +1077,10 @@ def respond(x):
             error=reason if not DEMO else "",
         ),
     )
+    if final and final.department and (send or DEMO):
+        final.capture = {**(final.capture or {}), "finalMessage": out.id}
     if x.asking:
-        out.decision = {"contactPrompt": x.asking}
+        out.decision = {"contactPrompt": x.asking, **capture.prompt_evidence(x, body, x.lang)}
         if send or DEMO:
             capture.requested(x)
     if send:
@@ -939,7 +1094,13 @@ def respond(x):
         )
     elif x.defer_complaint:
         x.th.department = 2
-    if x.cfg.private and x.comment and idx == 1 and x.e.platform != "YouTube":
+    if (
+        not hasattr(x, "cp")
+        and x.cfg.private
+        and x.comment
+        and idx == 1
+        and x.e.platform != "YouTube"
+    ):
         private = (
             send
             and eng.automatic(x.db, x.msg, "Private reply")
@@ -965,6 +1126,19 @@ def respond(x):
 
 
 def audit(x):
+    comment_intake.link_support(x)
+    if x.dm and x.c.consent == "no" and (x.cfg.comment_policy or {}).get("enabled"):
+        from app.models import CommentCase
+
+        x.db.query(CommentCase).filter_by(thread=x.th.id, kind="Complaint").update(
+            dict(phone="", consent="no")
+        )
+        x.db.query(CommentCase).filter_by(
+            thread=x.th.id, kind="Lead", status="Pending Consent"
+        ).update(dict(phone="", status="Declined", consent="no"))
+    if x.dm and getattr(x, "lead", None) and x.c.consent == "yes" and x.c.phone:
+        comment_intake.link_private(x)
+    interests.record(x)
     if hasattr(x, "decision"):
         x.msg.decision = {
             **(x.msg.decision or {}),
@@ -1011,7 +1185,9 @@ nodes = [
     memory,
     language,
     intent,
+    comment_intake.classify_case,
     moderate,
+    comment_intake.intake,
     contact,
     qualify,
     route,
@@ -1037,10 +1213,21 @@ for fn in nodes:
     g.add_node(fn.__name__, step(fn))
 g.add_edge(START, "validate")
 for a, b in zip(nodes, nodes[1:]):
-    if a not in [memory, moderate, qualify, route]:
+    if a not in [memory, intent, moderate, comment_intake.intake, qualify, route]:
         g.add_edge(a.__name__, b.__name__)
 g.add_conditional_edges("memory", lambda s: "audit" if s["x"].stop else "language")
-g.add_conditional_edges("moderate", lambda s: "audit" if s["x"].review else "contact")
+g.add_conditional_edges(
+    "intent", lambda s: "classify_case" if comment_intake.active(s["x"]) else "moderate"
+)
+g.add_conditional_edges(
+    "moderate",
+    lambda s: (
+        "intake" if hasattr(s["x"], "cp") else "audit" if s["x"].review else "contact"
+    ),
+)
+g.add_conditional_edges(
+    "intake", lambda s: "audit" if s["x"].review else "contact"
+)
 g.add_conditional_edges("qualify", lambda s: "route" if s["x"].ready else "respond")
 g.add_conditional_edges("route", lambda s: "create" if s["x"].ready else "audit")
 g.add_edge("audit", END)
@@ -1048,6 +1235,11 @@ graph = g.compile()
 
 
 def process(db, a, e, *, facebook_meta=None, youtube_meta=None):
+    if not a.demo:
+        from app.services.interaction_cutoff import accepts
+
+        if not accepts(db, e.time):
+            return {"duplicate": True}
     with lock:
         if db.query(Event).filter_by(account=a.id, external=e.event).first():
             return {"duplicate": True}

@@ -1,12 +1,83 @@
 """Private intake. Never join platform identities or put contact details in state."""
 
 import re
+from datetime import datetime
 from app.schemas import CapturePolicy
 from app.models import Message, Consent
 from app.services.security import mask, public_number
 from app.services import collection
 from app.core.config import reveal
 from app.agents import provider
+
+
+def disclosure(team, lang, saved=False):
+    if team not in ("Sales", "Complaints") or lang not in collection.LANGS:
+        return ""
+    i = collection.LANGS.index(lang)
+    intro = [
+        f"For a callback, we’ll share your name, number and inquiry with our {team} team via WhatsApp.",
+        f"कॉलबैक के लिए हम आपका नाम, नंबर और पूछताछ की जानकारी WhatsApp पर अपनी {team} टीम से साझा करेंगे।",
+        f"कॉलबॅकसाठी आम्ही तुमचे नाव, नंबर आणि चौकशीचा तपशील WhatsApp वर आमच्या {team} टीमला देऊ.",
+        f"Callback ke liye hum aapka naam, number aur enquiry WhatsApp par apni {team} team se share karenge.",
+    ][i]
+    action = (
+        ["May we use your saved number for this?", "क्या हम आपका सेव किया नंबर इस्तेमाल कर सकते हैं?",
+         "तुमचा जतन केलेला नंबर वापरू का?", "Kya hum aapka saved number use kar sakte hain?"]
+        if saved else
+        ["If you agree, send your mobile number here privately.",
+         "सहमत हैं तो अपना मोबाइल नंबर इसी निजी चैट में भेजें।",
+         "मान्य असल्यास तुमचा मोबाइल नंबर याच खासगी चॅटमध्ये पाठवा.",
+         "Agar aap agree karte hain, apna mobile number isi private chat mein bhejiye."]
+    )[i]
+    return intro + " " + action
+
+
+def scope(x):
+    return [x.dep.id, x.intent, x.product.id if x.product else None, x.label or ""]
+
+
+def prompt_evidence(x, body, lang):
+    if x.dep.name != x.intent:
+        return {}
+    for saved in (False, True):
+        text = disclosure(x.intent, lang, saved)
+        if text and text in body:
+            return {"callbackScope": scope(x), "savedNumber": saved}
+    return {}
+
+
+def contextual_request(x):
+    if (not x.capture or not x.number or not x.cont or x.c.consent == "no"
+            or x.th.owner != "AI" or x.th.status != "Open" or x.th.pending != x.intent
+            or not (x.short or contact_only(x.t))):
+        return None
+    # Drafts never reached the customer and cannot supersede a delivered disclosure.
+    last = (
+        x.db.query(Message)
+        .filter(
+            Message.thread == x.th.id,
+            Message.id < x.msg.id,
+            Message.kind.in_(("DM", "Private reply")),
+            Message.sender == "AI",
+            Message.external != "",
+            Message.status.in_(("Sent", "Delivery Verified", "Read", "Delivered")),
+        )
+        .order_by(Message.id.desc())
+        .first()
+    )
+    if (not last or not last.external or last.status not in ("Sent", "Delivery Verified", "Read", "Delivered")
+            or last.sender != "AI" or last.kind not in ("DM","Private reply")
+            or (last.decision or {}).get("callbackScope") != scope(x)
+            or (last.decision or {}).get("savedNumber")):
+        return None
+    text = disclosure(x.intent, last.language)
+    if not text or text not in reveal(last.body):
+        return None
+    try:
+        age = datetime.fromisoformat(x.msg.source_time) - datetime.fromisoformat(last.source_time or last.created)
+    except (TypeError, ValueError):
+        return None
+    return last.id if 0 <= age.total_seconds() <= 86400 else None
 
 
 def allowed(cfg, platform):
@@ -64,9 +135,18 @@ def begin(x):
 
 
 def contact_only(t):
-    rest = re.sub(r"[\d\s+()./-]", "", t)
+    rest = re.sub(r"[\d\s+()./,:–-]", "", t)
     return rest in {
         "mynumberis",
+        "myno",
+        "mymobileno",
+        "myphoneno",
+        "mymobilenumber",
+        "myphonenumber",
+        "mobilenumber",
+        "phonenumber",
+        "mobileno",
+        "phoneno",
         "myphonenumberis",
         "mynumber",
         "mymobilenumberis",
@@ -157,6 +237,7 @@ def snapshot(x):
         .first()
     )
     return {
+        **getattr(x, "callback_grant", {}),
         "language": x.lang,
         "consentAt": consent.created if consent else None,
         "consent": x.c.consent,
@@ -305,7 +386,7 @@ def compose(x, default):
         if x.state.get("invalid", 0) > x.policy.retries:
             return line("chat") + " " + line("more")
         x.asking = "invalid"
-        return provider.reply(x.lang, 5, False)
+        return (provider.reply(x.lang, 5, False) + " " + disclosure(x.intent, x.lang)).strip()
     instruction = x.policy.instructions.get(str(x.dep.id), "default")
     if instruction == "default":
         instruction = {
@@ -317,7 +398,7 @@ def compose(x, default):
         instruction = "more"
     ack = line(x.intent if x.intent in COPY else "General Support")
     if not x.capture or x.c.consent == "no":
-        return (line("chat") if x.c.consent == "no" else ack) + " " + line(instruction)
+        return (line("chat") if x.refused or x.number else ack) + " " + line(instruction)
     if not x.decision.requires_contact:
         return default
     if not x.th.pending and not x.c.phone:
@@ -330,7 +411,7 @@ def compose(x, default):
         and (x.policy.recognition or x.state.get("freshPhone"))
     )
     goal = "consent" if known else "number" if x.c.consent == "yes" else "both"
-    if known and x.c.consent == "yes":
+    if known and x.c.consent == "yes" and not getattr(x,"needs_product_consent",False):
         return line(instruction)
     if (
         x.policy.timing == 2
@@ -343,16 +424,14 @@ def compose(x, default):
     count = x.state.get(goal, 0)
     if count > x.policy.retries:
         return line("chat") + " " + line(instruction)
-    if goal == "consent":
+    if goal == "number":
+        prompt = collection.prompt(x)
+    elif x.dep.name == x.intent and disclosure(x.intent, x.lang):
+        prompt = disclosure(x.intent, x.lang, saved=known)
+    elif goal == "consent":
         prompt = line("consent") if count else provider.reply(x.lang, 3, False)
-    elif goal == "both":
-        prompt = collection.PROMPTS["ask"][collection.LANGS.index(x.lang)]
     else:
-        prompt = (
-            collection.prompt(x)
-            if not x.c.phone
-            else collection.PROMPTS["ask"][collection.LANGS.index(x.lang)]
-        )
+        prompt = collection.PROMPTS["ask"][collection.LANGS.index(x.lang)]
     x.asking = goal
     return (line("retry") if count else ack) + " " + prompt
 

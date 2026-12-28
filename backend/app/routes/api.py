@@ -81,6 +81,13 @@ def administrator(u=auth):
 admin = Depends(administrator)
 
 
+@api.get("/accounts/whatsapp/health")
+def whatsapp_health(u=admin, db=DB):
+    from app.services.whatsapp import health
+
+    return health(db)
+
+
 def get(db, model, id):
     r = db.get(model, id)
     require(r, "Record not found", 404)
@@ -626,7 +633,9 @@ def lead_change(id: int, d: Change, u=auth, db=DB):
             and not n.external
             and n.status in ["Preview", "Failed", "Queued", "Draft", "Pending"]
         ):
-            job = db.query(Job).filter_by(kind="notify", target=n.id).first()
+            job = db.query(Job).filter(
+                Job.kind == "notify", Job.target == n.id
+            ).first()
             require(not job or job.state != "Running", "Delivery is in progress", 409)
             old = db.get(Dept, n.department)
             n.preview = seal(
@@ -640,6 +649,11 @@ def lead_change(id: int, d: Change, u=auth, db=DB):
         require(DEMO or approved("notify"), "WhatsApp sending is locked", 403)
         n = db.query(Notice).filter_by(lead=id).one()
         access(n, u)
+        require(
+            db.query(Job).filter_by(kind="notify", target=n.id).first() and not n.external,
+            "Only unsent Meta notifications can be retried",
+            409,
+        )
         require(
             n.status == "Failed" and not n.error.startswith("Callback consent"),
             "Only eligible failed notifications can retry",

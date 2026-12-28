@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Props, Row } from "@/types";
 import { api, date } from "@/lib/client";
 import { Brand } from "./dashboard";
@@ -6,6 +6,28 @@ import { Button } from "./ui/button";
 
 export function Accounts({ data, run, busy, search }: Props) {
   const [feedback, report] = useState<Record<string, string>>({});
+  const [cloud, setCloud] = useState<Row>();
+  useEffect(() => {
+    if (data.demo || !data.admin) return;
+    let active = true;
+    const refresh = async () => {
+      if (document.hidden) return;
+      try {
+        const result = await api("accounts/whatsapp/health");
+        if (active) setCloud(result);
+      } catch {
+        if (active) setCloud({ auth: "Status unavailable" });
+      }
+    };
+    void refresh();
+    const timer = setInterval(refresh, 15000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+  }, [data.demo, data.admin]);
   const platforms = ["Instagram", "Facebook", "YouTube", "WhatsApp"];
   const act = (platform: string, action: string, a?: Row) =>
     run(async () => {
@@ -97,8 +119,13 @@ export function Accounts({ data, run, busy, search }: Props) {
       <div className="connections">
         {platforms.map((p) => {
           const accounts = data.accounts.filter((a) => a.platform === p);
+          const wa = p === "WhatsApp" && !data.demo;
           if (
-            ![p, ...accounts.map((a) => a.name + " " + a.external)]
+            ![
+              p,
+              wa ? "Meta Cloud API" : "",
+              ...accounts.map((a) => a.name + " " + a.external),
+            ]
               .join(" ")
               .toLowerCase()
               .includes(search.toLowerCase())
@@ -112,11 +139,56 @@ export function Accounts({ data, run, busy, search }: Props) {
                   <h2>{p}</h2>
                 </div>
                 <Button disabled={busy} onClick={() => act(p, "Connect")}>
-                  {data.demo ? "Add demo account" : "Connect account"}
+                  {data.demo
+                    ? "Add demo account"
+                    : wa
+                      ? "Connect Meta"
+                      : "Connect account"}
                 </Button>
               </div>
               <p>{feedback[p]}</p>
-              {!accounts.length && <p>No authorized account</p>}
+              {wa && (
+                <div className="accountDetail">
+                  <div className="spread">
+                    <b>Meta WhatsApp Cloud API</b>
+                    <span className="tag">{cloud?.auth || "Checking…"}</span>
+                  </div>
+                  {cloud?.recipients && (
+                    <dl>
+                      <div>
+                        <dt>Last API check</dt>
+                        <dd>{date(cloud.checked)}</dd>
+                      </div>
+                      <div>
+                        <dt>Cloud API</dt><dd>{cloud.health}</dd></div><div><dt>AI replies</dt><dd>{cloud.replies}</dd></div><div><dt>Forwarding</dt>
+                        <dd>{cloud.forwarding}</dd>
+                      </div>
+                      {["Sales", "Complaints"].map((team) => (
+                        <div key={team}>
+                          <dt>{team}</dt>
+                          <dd>{cloud.recipients[team]}</dd>
+                        </div>
+                      ))}
+                      {["inbound", "status"].map((kind) => (
+                        <div key={kind}>
+                          <dt>
+                            {kind === "inbound" ? "Inbound" : "Delivery"}{" "}
+                            webhook
+                          </dt>
+                          <dd>
+                            {!cloud.signed
+                              ? "Verification not configured"
+                              : cloud[kind]
+                                ? "Last verified " + date(cloud[kind])
+                                : "Awaiting callback"}
+                          </dd>
+                        </div>
+                      ))}
+                    </dl>
+                  )}
+                </div>
+              )}
+              {!wa && !accounts.length && <p>No authorized account</p>}
               {accounts.map((a) => (
                 <div key={a.id} className="accountDetail">
                   <div className="spread">
@@ -140,7 +212,9 @@ export function Accounts({ data, run, busy, search }: Props) {
                         : data.demo
                           ? "Simulated"
                           : a.expires && Date.parse(a.expires) < Date.now()
-                            ? "Expired"
+                            ? p === "YouTube" && a.error?.includes("Reconnect")
+                              ? "Reconnect required"
+                              : "Expired"
                             : a.status}
                     </span>
                   </div>

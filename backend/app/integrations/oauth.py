@@ -198,8 +198,7 @@ def connect(d: Connect, u=admin, db=DB):
                 return manual_token(db, p)
         except InvalidToken:
             # A stale saved token must not block a fresh consent flow.
-            if google:
-                raise
+            pass
     require(
         google or BASE.startswith("https://"),
         "Start the webhook tunnel and set PUBLIC_WEBHOOK_URL before Meta OAuth.",

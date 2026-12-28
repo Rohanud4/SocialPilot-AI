@@ -18,6 +18,7 @@ export function Records({
   const [edit, set] = useState<Row>(),
     [sel, select] = useState(0),
     [hist, history] = useState<Row>(),
+    [historyError, setHistoryError] = useState(""),
     [filter, F] = useState(""),
     [dep, D] = useState(0),
     [status, S] = useState(""),
@@ -69,17 +70,34 @@ export function Records({
   const threads = d.threads.filter(match),
     t = threads.find((v) => v.id === sel) || threads[0];
   useEffect(() => {
-    let ok = true;
-    if (inbox && t)
-      api("threads/" + t.id)
-        .then((v) => {
-          if (ok) history(v);
-        })
-        .catch(() => history(undefined));
+    const id = t?.id;
+    if (!inbox || !id) return;
+    let active = true, pending = false;
+    setHistoryError("");
+    async function refresh() {
+      if (pending || document.hidden) return;
+      pending = true;
+      try {
+        const result = await api("threads/" + id);
+        if (active) {
+          history(result);
+          setHistoryError("");
+        }
+      } catch (error) {
+        if (active) setHistoryError(error instanceof Error ? error.message : "History unavailable");
+      } finally {
+        pending = false;
+      }
+    }
+    void refresh();
+    const timer = setInterval(refresh, 2000);
+    document.addEventListener("visibilitychange", refresh);
     return () => {
-      ok = false;
+      active = false;
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
     };
-  }, [inbox, t?.id, d]);
+  }, [inbox, t?.id]);
   const comments = page === "Comments" || page === "Moderation Center",
     leads = page === "Leads",
     depart = page === "Departments",
@@ -252,6 +270,9 @@ export function Records({
                   })}
               </div>
               <div className="messages">
+                {historyError ? <small role="status">{historyError} Retrying…</small>
+                  : hist?.thread !== t.id ? <small>Loading conversation…</small>
+                  : !hist?.messages.length && <small>No messages yet.</small>}
                 {hist?.thread === t.id &&
                   hist?.messages.map((m: Row) => (
                     <div
@@ -526,7 +547,7 @@ export function Records({
                     checked={edit[k]}
                     onChange={(e) => set({ ...edit, [k]: e.target.checked })}
                   />
-                  {k === "enabled" ? "Enabled" : "WhatsApp recipient opted in"}
+                  {k === "enabled" ? "Enabled" : "Meta WhatsApp recipient opted in"}
                 </label>
               ))}
               <Button
@@ -597,7 +618,7 @@ export function Records({
                   {depart ? (
                     <>
                       <p>
-                        {r.description} · {r.number || "No destination"} ·{" "}
+                        {r.description} · {r.whatsappRoute || r.number || "No destination"} ·{" "}
                         {r.keywords}
                       </p>
                       <div className="actions">

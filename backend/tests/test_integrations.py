@@ -34,7 +34,7 @@ def test_live_dashboard_origin():
     base = "http://localhost:3000"
     extra = "http://127.0.0.1:3001"
     assert frontend_origins(base, False) == {base}
-    assert frontend_origins(base, False, extra) == {base, extra}
+    assert frontend_origins(base, False, extra) == {base, extra, "http://127.0.0.1:3000"}
     for other in ("*", "http://127.0.0.1:3002", "https://evil.example"):
         assert frontend_origins(base, False, other) == {base}
     public = "https://dashboard.example"

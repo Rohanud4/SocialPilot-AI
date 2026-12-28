@@ -9,6 +9,29 @@ from app.services import engagement, automation
 from app.schemas import Incoming
 
 
+def test_interrupted_instagram_comment_isolated_from_verified_channel():
+    from app.models import Customer, ReplyChannel
+    from app.workers.jobs import recover
+
+    with Session.begin() as db:
+        account = db.query(Account).filter_by(platform="Instagram").one()
+        customer = Customer(account=account.id, external="comment-author")
+        db.add(customer)
+        db.flush()
+        thread = Thread(customer=customer.id)
+        db.add(thread)
+        db.flush()
+        channel = ReplyChannel(account=account.id, kind="Comment", enabled=True, verified=now())
+        msg = Message(thread=thread.id, kind="Comment", sender="AI", status="Sending", reply_key="unique")
+        db.add_all([channel, msg])
+        db.flush()
+        channel.test_event = -1
+        job = Job(kind="reply", target=msg.id, state="Running")
+        recover(db, job)
+        assert job.state == msg.status == "Review"
+        assert channel.enabled and msg.reply_key == "unique"
+
+
 @pytest.mark.parametrize(
     ("platform", "kind"),
     [

@@ -1,8 +1,10 @@
-from datetime import datetime
+import hashlib
+import re
+from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from app.core.config import DEMO, approved, env, reveal, seal
-from app.models import Account, Audit, Customer, Notice, Product, Thread, queue
+from app.models import Account, Audit, Customer, Message, Notice, Product, Thread, queue
 from app.services.security import add
 
 
@@ -31,10 +33,98 @@ def template_name(l):
     )
 
 
+def fresh(db, lead, customer):
+    source = (
+        db.query(Message)
+        .filter_by(thread=lead.thread, event=lead.event, sender="Customer")
+        .first()
+    )
+    account = db.get(Account, customer.account)
+    if not source or not source.external or not account or account.demo:
+        return False
+    try:
+        start = datetime.fromisoformat(env("WHATSAPP_FORWARD_FROM", ""))
+        if any(
+            datetime.fromisoformat(t) < start
+            for t in (
+                lead.created,
+                source.source_time,
+            )
+        ):
+            return False
+    except (TypeError, ValueError):
+        return False
+    flags = source.decision or {}
+    markers = r"(?i)\b(?:test|dummy|synthetic|demo|sample|sp-[0-9a-f]{8})\b"
+    return not (
+        any(flags.get(k) for k in ("historicalRecovery", "is_test", "test", "sample"))
+        or re.search(
+            markers,
+            f"{customer.external} {source.external} {lead.query} {reveal(source.body)}",
+        )
+    )
+
+
+def recipient_state(db, dep):
+    if not dep or not dep.enabled:
+        return "Disabled"
+    if not dep.phone:
+        return "Add destination"
+    if not dep.optin:
+        return "Recipient opt-in required"
+    number = env("WHATSAPP_PHONE_NUMBER_ID")
+    account = (
+        db.query(Account)
+        .filter_by(platform="WhatsApp", external=number, demo=False, status="Connected")
+        .first()
+    )
+    if not account or account.page_id != env("WHATSAPP_BUSINESS_ACCOUNT_ID"):
+        return "Connect Meta sender"
+    destination = reveal(dep.phone).lstrip("+")
+    key = "wa-" + hashlib.sha256((number + ":" + destination).encode()).hexdigest()
+    customer = db.query(Customer).filter_by(account=account.id, external=key).first()
+    if customer:
+        if customer.consent == "no":
+            return "Recipient opted out"
+        latest = (
+            db.query(Message)
+            .join(Thread, Thread.id == Message.thread)
+            .filter(
+                Thread.customer == customer.id,
+                Message.sender == "Customer",
+                Message.external.startswith("wamid."),
+                Message.source_time <= datetime.now(UTC).isoformat(),
+            )
+            .order_by(Message.source_time.desc())
+            .first()
+        )
+        if latest and datetime.fromisoformat(latest.source_time) > datetime.now(
+            UTC
+        ) - timedelta(hours=24):
+            return "Active chat"
+    return (
+        "Template configured"
+        if env(
+            "WHATSAPP_COMPLAINT_TEMPLATE"
+            if dep.name == "Complaints"
+            else "WHATSAPP_LEAD_TEMPLATE"
+        )
+        else "Open chat or approve template"
+    )
+
+
+def route_status(db, dep):
+    return "Meta WhatsApp · " + (
+        recipient_state(db, dep) if approved("notify") else "Forwarding off"
+    )
+
+
 def blockers(db, dep, l):
     from app.services.security import phone
 
     reasons = []
+    if l and (l.capture or {}).get("pendingProductConsent"):
+        reasons.append("Product callback consent pending")
     if not approved("notify"):
         reasons.append("WhatsApp sending disabled")
     if not dep.enabled:
@@ -43,7 +133,32 @@ def blockers(db, dep, l):
         reasons.append("Recipient opt-in missing")
     if not dep.phone or not phone(reveal(dep.phone)):
         reasons.append("Department number missing or invalid")
-    if not template_name(l):
+    state = recipient_state(db, dep)
+    if state == "Recipient opted out":
+        reasons.append(state)
+    if not env("WHATSAPP_ACCESS_TOKEN"):
+        reasons.append("Missing Meta access token")
+    if not DEMO:
+        customer = db.get(Customer, db.get(Thread, l.thread).customer)
+        cap = l.capture or {}
+        if not fresh(db, l, customer):
+            reasons.append("Excluded historical, test or unverified lead")
+        if (
+            dep.name != l.intent
+            or dep.name not in ("Sales", "Complaints")
+            or l.department != dep.id
+        ):
+            reasons.append("Department mismatch")
+        if (
+            customer.consent != "yes"
+            or not phone(reveal(customer.phone))
+            or cap.get("consentCustomer", customer.id) != customer.id
+            or not cap.get("consentAt")
+            or cap.get("consent", "yes") != "yes"
+            or l.status in ("Pending Consent", "Closed", "Resolved")
+        ):
+            reasons.append("Current callback consent required")
+    if state != "Active chat" and not template_name(l):
         reasons.append(
             "Missing "
             + (
@@ -169,7 +284,7 @@ def cancel_pending(db, customer):
             Notice.external == "",
         )
     ):
-        job = db.query(Job).filter_by(kind="notify", target=n.id).first()
+        job = db.query(Job).filter(Job.kind == "notify", Job.target == n.id).first()
         if job and job.state in ("Queued", "Pending"):
             n.status = job.state = "Failed"
             n.error = job.error = "Callback consent withdrawn or contact changed"
@@ -203,7 +318,7 @@ def notification(db, dep, lead=None):
         ),
     )
     if not DEMO:
-        queue(db, "notify", n.id, state="Pending" if reason else "Queued", error=reason)
+        queue(db, "notify", n.id, state=n.status, error=reason)
     db.add(
         Audit(
             action="WhatsApp " + n.status,

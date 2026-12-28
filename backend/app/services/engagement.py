@@ -1,13 +1,14 @@
 """Shared rules for the inbox, moderation queue and delivery worker."""
 
 import re
+
 import httpx
 
 from app.agents import provider
 from app.core.config import DEMO, approved, env, reveal
 from app.integrations.social import later
 from app.integrations.sync import permissions
-from app.models import Account, Comment, Customer, Message, Settings, Thread, now
+from app.models import Account, Comment, Customer, Message, Settings, Thread
 
 
 def context(db, m):
@@ -119,13 +120,74 @@ def automatic_block(db, src, kind, *, legacy=False):
         return "AI analysis or master automation is off."
     if t.owner != "AI" or t.status != "Open":
         return "Conversation paused or under human control."
-    if src.status in ("Imported", "Review", "Human"):
+    decision = src.decision or {}
+    if (
+        kind == "Comment"
+        and src.kind == "Comment"
+        and a.platform in ("Instagram", "Facebook")
+        and (
+            decision.get("complaintReview")
+            or src.intent == "Complaints"
+            or decision.get("sentiment") == "negative"
+            or decision.get("moderation_category")
+            in ("Negative feedback", "Genuine complaint")
+            or db.query(Comment.id)
+            .filter(
+                Comment.message == src.id,
+                Comment.category.in_(("Negative feedback", "Genuine complaint")),
+            )
+            .first()
+        )
+    ):
+        return "Complaint requires review. Public automation disabled."
+    apology = (
+        kind == "Private reply"
+        and src.kind == "Comment"
+        and decision.get("complaintApology")
+    )
+    if apology and (
+        customer.consent == "no" or not (cfg.comment_policy or {}).get("apology")
+    ):
+        return "Private apology paused or contact declined."
+    consent_only = (
+        kind == "Private reply"
+        and src.status == "Review"
+        and src.kind == "Comment"
+        and (src.decision or {}).get("privateConsentOnly")
+        and customer.consent != "no"
+    )
+    if src.status in ("Imported", "Human") or (
+        src.status == "Review" and not (consent_only or apology)
+    ):
         return "Message requires manual handling."
     if not src.source_time or not later(-3600) <= src.source_time <= later(60):
         return "Message is outside the automatic response window."
+    if (src.decision or {}).get("callbackAck"):
+        policy = cfg.comment_policy or {}
+        if kind == "Private reply" and src.source_time < policy.get(
+            "callbackSince", ""
+        ):
+            return "Callback predates activation."
+        if customer.consent != "yes" or not customer.phone:
+            return "Callback consent unavailable."
+        if not policy.get("enabled") or (
+            kind == "Comment" and not policy.get("replies", True)
+        ):
+            return "Comment acknowledgment paused."
     if not preference and not automation.permitted(db, a, src, kind):
         if kind == "Private reply":
-            return "Private follow-up is disabled or unverified."
+            if (src.decision or {}).get("callbackAck"):
+                if customer.consent != "yes":
+                    return "Callback consent unavailable."
+                if not (cfg.comment_policy or {}).get("callbackDM"):
+                    return "Private callback acknowledgments disabled."
+            elif not cfg.private:
+                return "Private follow-up disabled in AI settings."
+            for name in ("DM", "Comment"):
+                ch = automation.channel(db, a, name)
+                if not ch or not ch.enabled or not ch.verified:
+                    return f"{a.platform} {name} channel paused or unverified."
+            return "Private reply predates activation or policy is paused."
         if not row:
             return "Prepare a live test for this channel."
         if row.test_text:
@@ -174,11 +236,25 @@ def risk(text):
             r"kaam\s+(?:nahi|nahin|nhi)\s+kar|काम करत नाही|broken|defect|refund|damaged|not working|poor quality|खराब|तुट|kharab|काम नहीं|चालत नाही",
             "Genuine complaint",
         ),
-        (r"kill you|death threat", "Threatening content"),
-        (r"free money|click here|buy followers|win now|crypto giveaway", "Spam"),
+        (
+            r"kill you|death threat|जान से मार|जीवे मार|jaan se maar",
+            "Threatening content",
+        ),
+        (r"keep harassing|stalk you|पीछा करूँगा|पाठलाग करीन", "Harassment"),
+        (
+            r"(?:otp|ओटीपी).*(?:send|share|भेज|पाठव)|(?:prize|इनाम|बक्षीस).*(?:https?://|bit\.ly/)",
+            "Scam",
+        ),
+        (
+            r"free money|click here|buy followers|win now|crypto giveaway|पैसे कमाओ|मोफत पैसे|फ्री फॉलोअर्स",
+            "Spam",
+        ),
         (r"send .*otp|claim .*prize", "Scam"),
         (r"https?://|www\.|bit\.ly/|t\.me/", "Suspicious link"),
-        (r"\b(idiot|moron|fuck|stupid|chutiya|बेवकूफ|मूर्ख)\b", "Abusive language"),
+        (
+            r"\b(idiot|moron|fuck|stupid|chutiya|bewakoof)\b|बेवकूफ|मूर्ख|हरामखोर",
+            "Abusive language",
+        ),
         (
             r"bad (?:product|quality)|product is bad|घटिया|निकृष्ट|bakawas|bakwas|disappoint|hate|worst|बेकार",
             "Negative feedback",
@@ -327,6 +403,202 @@ def classify(db, m, c, use_model=False):
     return m.decision
 
 
+def deletion_candidate(cfg, platform, c, m):
+    p = cfg.comment_policy or {}
+    text = reveal(m.body)
+    # Do not act on reports of scams, quoted abuse or mixed product feedback.
+    protected = re.search(
+        r"\b(?:refund|replacement|return|order|delivery|delivered|damaged?|faulty|defective|broken|unhappy|quality|review|reported?|received|customer service|beware|warning|complaint|scammed|bad product|not working|poor service|kharab|ghatiya)\b|खराब|तुट|टूट|निकृष्ट|शिकायत|तक्रार|रिफंड",
+        text,
+        re.I,
+    )
+    return bool(
+        approved("moderate")
+        and cfg.auto_hide
+        and cfg.enabled
+        and cfg.automation
+        and p.get("enabled")
+        and p.get("apology")
+        and p.get("deleteViolations")
+        and not p.get("manual", True)
+        and p.get("deleteSince")
+        and m.source_time
+        and m.source_time >= p["deleteSince"]
+        and platform in ("Instagram", "Facebook")
+        and not protected
+        and c.category
+        in ("Spam", "Scam", "Abusive language", "Harassment", "Threatening content")
+        and c.category in p.get("deleteCategories", [])
+        and float(c.confidence or 0) >= max(0.9, float(p.get("threshold", 0.9)))
+        and risk(text) == c.category
+    )
+
+
+def feedback_removal(cfg, platform, c, m):
+    p = cfg.comment_policy or {}
+    if not (
+        approved("moderate")
+        and cfg.auto_hide
+        and cfg.enabled
+        and cfg.automation
+        and p.get("enabled")
+        and p.get("negative")
+        and p.get("tickets")
+        and p.get("apology")
+        and p.get("deleteViolations")
+        and not p.get("manual", True)
+        and p.get("deleteSince")
+        and m.source_time
+        and m.source_time >= p["deleteSince"]
+        and platform in ("Instagram", "Facebook")
+        and "Negative product feedback" in p.get("deleteCategories", [])
+        and c.post
+        and c.post in [k.strip() for k in p.get("feedbackScope", "").split(",")]
+        and c.category in ("Genuine complaint", "Negative feedback")
+    ):
+        return False
+    trial = p.get("feedbackTrial")
+    if trial and not (
+        platform == "Instagram"
+        and trial.get("thread") == m.thread
+        and trial.get("post") == c.post
+        and trial.get("text") == reveal(m.body).strip()
+        and m.source_time <= trial.get("until", "")
+        and later(0) <= trial.get("until", "")
+    ):
+        return False
+    text = " ".join(reveal(m.body).casefold().split())
+    if re.search(
+        r"\b(?:damag\w*|broken|refund|replacement|defect\w*|unsafe|injury|return|don.t|not delete|never|unless|if|nahi|mat)\b|रिफंड|टूट|तुट|परतावा|नको|मत |नहीं|नाही",
+        text,
+    ):
+        return False
+    return bool(
+        re.search(
+            r"(?:^|[.!।]\s*)(?:please (?:delete|remove) (?:this|my) comment|mera comment delete karo|कृपया मेरी टिप्पणी हटाएं|कृपया माझी टिप्पणी हटवा)[.!। ]*$",
+            text,
+        )
+    )
+
+
+SUBMITTED_PRIVATE_REPLY = ("Sent", "Delivery Verified", "Delivered", "Read")
+
+
+def violation_delete_allowed(db, c, m, case, dm):
+    cfg = db.get(Settings, 1)
+    thread, customer, account = context(db, m)
+    return bool(
+        case
+        and case.kind == "Complaint"
+        and case.status not in ("Closed", "Resolved")
+        and case.context.get("deletionPolicy")
+        == (cfg.comment_policy or {}).get("deleteSince")
+        and thread.owner == "AI"
+        and customer.consent != "no"
+        and case.comment == c.id
+        and case.private_message == dm.id
+        and m.event == dm.event
+        and dm.thread == m.thread
+        and dm.kind == "Private reply"
+        and dm.sender == "AI"
+        and dm.external
+        and dm.status in SUBMITTED_PRIVATE_REPLY
+        and (m.decision or {}).get("complaintApology")
+        and (
+            (
+                case.category == c.category
+                and deletion_candidate(cfg, account.platform, c, m)
+            )
+            or (
+                case.context.get("feedbackRemoval")
+                and case.category
+                in ("Quality", "Negative feedback", "Genuine complaint")
+                and feedback_removal(cfg, account.platform, c, m)
+            )
+        )
+        and not deletion_block(db, c, m, accepted_apology=dm.id)
+    )
+
+
+def queue_violation_delete(db, dm):
+    from sqlalchemy import update
+    from app.models import CommentCase, Review, queue
+    from app.services.security import add
+
+    case = db.query(CommentCase).filter_by(private_message=dm.id).first()
+    if not case:
+        return
+    c = db.get(Comment, case.comment)
+    m = db.get(Message, c.message)
+    if not violation_delete_allowed(db, c, m, case, dm):
+        return
+    if db.query(Review).filter_by(comment=c.id, action="Delete").first():
+        return
+    if not db.execute(
+        update(Comment)
+        .where(
+            Comment.id == c.id,
+            Comment.visibility != "Deleted",
+            Comment.status.notin_(("Queued", "Deleted", "Failed")),
+        )
+        .values(status="Queued")
+    ).rowcount:
+        return
+    review = add(
+        db,
+        Review(
+            comment=c.id,
+            action="Delete",
+            actor="Violation policy",
+            authorized=True,
+            result="Queued",
+        ),
+    )
+    queue(db, "moderate", review.id)
+
+
+def deletion_block(db, c, m, *, accepted_apology=None):
+    from app.models import CommentCase
+
+    if not m.body or not reveal(m.body):
+        return "Original comment unavailable for review."
+    confirmed_statuses = SUBMITTED_PRIVATE_REPLY[1:]
+    case = db.query(CommentCase).filter_by(comment=c.id).first()
+    if case and case.parent:
+        head = db.get(CommentCase, case.parent)
+    else:
+        head = case
+    if case and (case.private_message or case.kind == "Complaint"):
+        dm = (
+            db.get(Message, case.private_message or head.private_message)
+            if case.private_message or head.private_message
+            else None
+        )
+        if (
+            not dm
+            or not dm.external
+            or (
+                dm.status not in confirmed_statuses
+                and not (dm.id == accepted_apology and dm.status == "Sent")
+            )
+        ):
+            return "Verify the private reply before deleting this comment."
+    if (
+        db.query(Message)
+        .filter(
+            Message.event == m.event,
+            Message.kind == "Private reply",
+            Message.status.in_(("Queued", "Sending", "Sent", "Review")),
+            Message.id != (accepted_apology or 0),
+        )
+        .first()
+    ):
+        return "Private delivery pending or uncertain."
+    if (m.decision or {}).get("deleteUnconfirmed"):
+        return "Previous deletion unconfirmed. Check Meta before retrying."
+    return ""
+
+
 def actions(db, c, m):
     if (
         c.visibility == "Deleted"
@@ -344,9 +616,13 @@ def actions(db, c, m):
     ):
         result.append("Restore" if c.visibility == "Hidden" else "Hide")
     if (
-        a.platform == "Instagram"
-        or (a.platform == "Facebook" and capabilities.get("can_remove"))
-    ) and approved("moderate"):
+        (
+            a.platform == "Instagram"
+            or (a.platform == "Facebook" and capabilities.get("can_remove"))
+        )
+        and approved("moderate")
+        and not deletion_block(db, c, m)
+    ):
         result.append("Delete")
     return result
 
@@ -373,6 +649,21 @@ def repeated(db, msg, body):
         )
         .limit(12)
     )
+    if msg.kind == "Comment":
+        source = db.query(Comment).filter_by(message=msg.id).first()
+        if (
+            source
+            and source.post
+            and not (msg.decision or {}).get("youtubeRoot")
+            and context(db, msg)[2].platform in ("Facebook", "Instagram")
+        ):
+            # A matching template on another post is not a retry of this comment.
+            same_post = (
+                db.query(Message.event)
+                .join(Comment, Comment.message == Message.id)
+                .filter(Message.thread == msg.thread, Comment.post == source.post)
+            )
+            recent = recent.limit(None).filter(Message.event.in_(same_post)).limit(12)
     root = (msg.decision or {}).get("youtubeRoot")
     if root:
         # One inbox thread can span many YouTube videos. Equal templates do

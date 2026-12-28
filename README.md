@@ -1,68 +1,78 @@
-# SocialPilot AI
+# SocialOps AI
 
-**[Connect Instagram, Facebook and YouTube](docs/CONNECT.md)** · [Integration checklist](docs/INTEGRATIONS.md). Account credentials belong in backend/.env. The setup panel shows callback URLs without secrets. Live outbound writes default to disabled.
+SocialOps AI is a dashboard for managing social accounts, publishing content, responding to conversations, and routing consented customer enquiries. The application currently displays the SocialPilot AI name.
 
-A local social publishing and customer engagement workspace. Start with [the manager walkthrough](docs/DEMO.md). The default profile uses a real database and LangGraph. Social networks, outbound replies and WhatsApp delivery are simulated. The **Rules** indicator means the language model is offline. No paid service is needed for that profile.
+## Features
 
-## Run on Windows
+- Instagram, Facebook, and YouTube account connection, publishing, scheduling, and engagement.
+- A unified inbox, AI reply generation, per-channel reply controls, human takeover, and moderation workflows.
+- Customer contacts, consent records, product interests, leads, complaints, and department routing.
+- Meta WhatsApp Cloud API for customer replies and department notifications, with delivery receipts.
+- Analytics, audit history, and a local demo with simulated accounts and sample data.
 
-Install [Python](https://www.python.org/downloads/windows/) 3.13 or 3.14 with the PATH option, [Node.js](https://nodejs.org/en/download) 22 LTS and [Git](https://git-scm.com/download/win). Reopen PowerShell in the repository root. The prepared checkout already has the virtual environment, dependencies and Next build. For a fresh checkout run these commands.
+## Architecture
+
+| Area | Location | Stack |
+| --- | --- | --- |
+| Dashboard | `frontend/src` | Next.js, React, TypeScript, Tailwind CSS |
+| API and signed webhooks | `backend/app` | FastAPI, Pydantic, HTTPX |
+| Background jobs and AI | `backend/app/workers`, `backend/app/agents` | APScheduler, LangGraph, Gemini, Ollama, local rules and response examples |
+| Database | `backend/app/models`, `backend/migrations` | SQLAlchemy, Alembic, SQLite or PostgreSQL |
+| Demo and catalogue | `backend/app/services/samples.py`, `backend/data` | Built-in demo records and CSV import |
+| Public legal pages | `legal-site` | Standalone static HTML and Vercel configuration |
+
+The browser calls the Next.js `/api/*` proxy. FastAPI stores records and queued jobs in the database, and workers handle publishing, polling, and replies. Use a single backend process per installation so scheduled jobs and polling run in one place.
+
+## Run locally on Windows
+
+Install Python 3.14 and Node.js 22 with npm. Open the project root in VS Code. The commands below use PowerShell.
+
+**Terminal 1 — backend**
 
 ```powershell
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
-npm.cmd ci --prefix frontend
-```
-
-The simple start command migrates SQLite, runs the backend on loopback and starts Next in development mode. Stop with Ctrl+C. Check api.log for startup errors. Stop existing listeners before starting another copy.
-
-```powershell
-.\scripts\start.ps1
-```
-
-Alternatively use two terminals at the repository root. The second set runs the compiled frontend.
-
-```powershell
+py -3.14 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r backend\requirements.lock
+if (-not (Test-Path backend\.env)) { Copy-Item backend\.env.example backend\.env }
 Set-Location backend
 ..\.venv\Scripts\python.exe -m alembic upgrade head
-..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000 --no-access-log
+..\.venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
+
+**Terminal 2 — frontend** (start from the project root)
 
 ```powershell
 Set-Location frontend
-npm.cmd run build
-npm.cmd start -- -H 127.0.0.1
+npm.cmd ci
+npm.cmd run dev -- -H 127.0.0.1 -p 3000
 ```
 
-On Linux or macOS use python3 -m venv .venv, source .venv/bin/activate, python -m pip install -r backend/requirements.txt and npm ci --prefix frontend. Use python and npm for the same migration, build and launch commands.
+Open [the dashboard](http://127.0.0.1:3000/) and choose **Open local demo**. [Backend health](http://127.0.0.1:8000/health) should report `status: ok` and `demo: true`. Both terminals stay open while the app runs. Press Ctrl+C in each to stop it.
 
-Open [the app](http://localhost:3000) and choose **Open local demo**. [Swagger](http://localhost:8000/docs) and [health](http://localhost:8000/health) run separately. Allow time for first-run synthetic history. Never expose the passwordless profile through a tunnel or public host. Set SAMPLE_DATA=false before the first startup of an empty database to skip historical examples. Demo accounts and products still seed. The local database is backend/socialpilot.db. Keep backend/local.key with its backups. Changing the key makes saved secrets unreadable.
-
-## Configuration and deployment
-
-No .env is needed for the demo. To generate a new ignored .env with random local keys and a Compose password, run the following once. It refuses to overwrite a file and preserves an existing local.key. Restart after edits.
+Demo startup creates simulated accounts and sample records when `SAMPLE_DATA=true`. For the optional catalogue and response examples, stop the backend and run the following from `backend` after applying migrations.
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/configure.py
+..\.venv\Scripts\python.exe -m app.services.catalogue_data
 ```
 
-For Compose install [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/), start the Linux engine, generate .env as above and run `docker compose up --build`. Compose uses a dedicated PostgreSQL volume and backend upload volume. Use `docker compose down` to stop. Local and container databases are separate. Keep the generated PostgreSQL password URL-safe. On a container use host.docker.internal instead of localhost for a host Ollama instance on Docker Desktop.
+## Live integrations
 
-- [Provider credentials, deployment and costs](docs/DEPLOYMENT.md)
-- [Architecture, storage and production gaps](docs/ARCHITECTURE.md)
-- [API and Postman](docs/API.md)
-- [Implementation checklist](PLAN.md)
+Follow [API setup](docs/API_SETUP.md) to create a separate live database, generate local keys, connect provider accounts, and configure HTTPS webhooks. Compose uses the root `.env.example`; for native startup use `backend/.env.example`. [Deployment notes](docs/DEPLOYMENT.md) cover PostgreSQL and hosting.
 
-## Checks
+## Development checks
 
 ```powershell
 Set-Location backend
-..\.venv\Scripts\python.exe -m pytest -q
-..\.venv\Scripts\python.exe -m alembic check
-..\.venv\Scripts\python.exe -m ruff check app tests --select F
-Set-Location ..\frontend
-npm.cmd run check
-npm.cmd run build
+..\.venv\Scripts\python.exe -m pytest
 ```
 
-Tests use temporary SQLite, local rules and mocked provider calls. Test fixtures check the engine path before recreating any tables. requirements.lock records the Windows environment. The cross-platform installation uses requirements.txt. The release checks and remaining work are in [the verification report](docs/VERIFICATION.md).
+From the project root in another terminal:
+
+```powershell
+Set-Location frontend
+npm.cmd run check
+node --test tests/*.cjs
+```
+
+## First collaboration commit
+
+Use the reviewed clean source bundle in a new directory. This Windows workspace already has Git history containing an encrypted backup. Keep that history in the local project and start the collaboration repository with a clean history. See [repository handoff](docs/COLLABORATION.md).

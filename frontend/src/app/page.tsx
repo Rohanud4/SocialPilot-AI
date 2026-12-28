@@ -32,6 +32,7 @@ import { Demo, Composer } from "@/components/demo";
 import { Dashboard } from "@/components/dashboard";
 import { Accounts } from "@/components/accounts";
 import { Directory } from "@/components/directory";
+import { CommentCases } from "@/components/comment-cases";
 import { Records } from "@/components/records";
 import { api } from "@/lib/client";
 import { Workspace, Row } from "@/types";
@@ -54,6 +55,7 @@ const groups = [
     "Activity Logs",
     "Settings",
   ],
+  ["Customer care", "Comment cases", "Complaints"],
 ];
 const icons = [
   LayoutDashboard,
@@ -71,6 +73,8 @@ const icons = [
   ChartNoAxesCombined,
   History,
   Settings,
+  MessagesSquare,
+  ShieldCheck,
 ];
 const names = groups.flatMap((g) => g.slice(1));
 function Logo() {
@@ -112,7 +116,7 @@ export default function App() {
     try {
       const d = await api("workspace?limit=120&offset=" + offset);
       set(d);
-      if (d.admin && !page.includes("Posts"))
+      if (d.admin && (page === "Overview" || page === "Analytics"))
         summary(await api("analytics?days=" + days));
       L(true);
       if (!d.admin && page === "Overview") P("Unified Inbox");
@@ -145,10 +149,16 @@ export default function App() {
     return () => removeEventListener("hashchange", change);
   }, []);
   useEffect(() => {
-    load();
+    let refreshing = false;
+    async function refresh() {
+      if (refreshing) return;
+      refreshing = true;
+      try { await load(); } finally { refreshing = false; }
+    }
+    void refresh();
     const timer = setInterval(
       () => {
-        if (logged && !document.hidden) load();
+        if (logged && !document.hidden) void refresh();
       },
       page.includes("Posts") ||
         [
@@ -232,7 +242,8 @@ export default function App() {
               {items
                 .filter(
                   (n) =>
-                    data.admin || [5, 6, 8, 9, 13].includes(names.indexOf(n)),
+                    data.admin ||
+                    [5, 6, 8, 9, 13, 15, 16].includes(names.indexOf(n)),
                 )
                 .map((n) => {
                   const Icon = icons[names.indexOf(n)];
@@ -383,12 +394,28 @@ export default function App() {
             <Accounts {...props} />
           ) : page === "Create Post" ? (
             <Composer {...props} />
-          ) : page === "Customer Contacts" || page === "Leads" ? (
-            <Directory
+          ) : page === "Comment cases" || page === "Complaints" ? (
+            <CommentCases
               key={page}
-              mode={page === "Leads" ? "leads" : "contacts"}
               {...props}
+              initial={page === "Complaints" ? "Complaint" : ""}
             />
+          ) : page === "Customer Contacts" || page === "Leads" ? (
+            <>
+              {page === "Leads" && (
+                <details className="mb-4">
+                  <summary className="cursor-pointer font-semibold">
+                    Comment leads and pending consent
+                  </summary>
+                  <CommentCases {...props} initial="Lead" />
+                </details>
+              )}
+              <Directory
+                key={page}
+                mode={page === "Leads" ? "leads" : "contacts"}
+                {...props}
+              />
+            </>
           ) : (
             <Records key={page} page={page} {...props} />
           )}

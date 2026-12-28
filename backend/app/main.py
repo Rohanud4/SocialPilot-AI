@@ -1,11 +1,12 @@
 import logging
 from collections import defaultdict, deque
 from contextlib import asynccontextmanager
+from pathlib import Path
 from time import monotonic
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy.exc import IntegrityError
 
 from app.core.config import DEMO, ORIGIN, env
@@ -14,6 +15,8 @@ from app.integrations.social import ProviderError, Unknown, Wait
 from app.services.samples import samples
 from app.services.security import seed
 from app.routes import crm  # noqa: F401
+from app.routes import comment_cases  # noqa: F401
+from app.routes import customer_history  # noqa: F401
 from app.webhooks import meta  # noqa: F401
 from app.workers.jobs import expire, scheduler
 
@@ -46,6 +49,9 @@ def frontend_origins(origin: str, demo: bool, local_dashboard: str = "") -> set[
         }
         if origin.rstrip("/") in local and local_dashboard in local:
             allowed.add(local_dashboard)
+            # Next binds to IPv4 on the primary port when 3000 is free.
+            if origin.rstrip("/") == "http://localhost:3000" and local_dashboard == "http://127.0.0.1:3001":
+                allowed.add("http://127.0.0.1:3000")
     return allowed
 
 
@@ -60,6 +66,18 @@ app.add_middleware(
 )
 app.include_router(api)
 hits = defaultdict(deque)
+
+LEGAL_PUBLIC = Path(__file__).resolve().parents[2] / "legal-site" / "public"
+
+
+@app.api_route("/privacy-policy", methods=["GET", "HEAD"])
+@app.api_route("/terms-of-service", methods=["GET", "HEAD"])
+@app.api_route("/data-deletion", methods=["GET", "HEAD"])
+async def legal_page(request: Request):
+    page = LEGAL_PUBLIC / (request.url.path.lstrip("/") + ".html")
+    if not page.is_file():
+        raise HTTPException(status_code=404, detail="Legal page unavailable")
+    return FileResponse(page, media_type="text/html")
 
 
 @app.middleware("http")

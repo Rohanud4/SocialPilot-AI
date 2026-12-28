@@ -83,6 +83,23 @@ class Account(Base):
 class Product(Base):
     __tablename__ = "products"
     name = C(S, unique=True)
+    details = C(JSON, nullable=True)
+
+
+class ResponseExample(Base):
+    __tablename__ = "response_examples"
+    source_id = C(S, unique=True, index=True)
+    message = s()
+    language = C(S, index=True)
+    intent = C(S, index=True)
+    sentiment = s()
+    reply = s()
+    action = s()
+    department = s()
+    channel = s()
+    requires_live_data = C(B, default=False)
+    moderation_review = C(B, default=False)
+    auto_delete = C(B, default=False)
 
 
 class Media(Base):
@@ -124,6 +141,7 @@ class Publication(Base):
 
 
 class Customer(Base):
+    verified_root = fk("customers")
     contact_name = s()
     username = s()
     __tablename__ = "customers"
@@ -183,6 +201,10 @@ class Processed(Base):
 
 
 class Message(Base):
+    interest_lead = fk("leads")
+    interest_product = fk("products")
+    interest_consent = C(S)
+    post_url = C(S)
     __tablename__ = "messages"
     thread = fk("conversations")
     event = fk("webhook_events")
@@ -281,6 +303,7 @@ class ReplyChannel(Base):
 
 
 class Settings(Base):
+    comment_policy = C(JSON, nullable=True)
     capture = C(JSON, nullable=True)
     __tablename__ = "ai_settings"
     enabled = C(B, default=True)
@@ -291,6 +314,24 @@ class Settings(Base):
     fallback = C(B, default=True)
     retention = C(I, default=90)
     private = C(B, default=False)
+
+
+class CommentCase(Base):
+    __tablename__ = "comment_cases"
+    comment = fk("comments", unique=True, nullable=False)
+    thread = fk("conversations", nullable=False)
+    department = fk("departments")
+    lead = fk("leads")
+    private_message = fk("messages")
+    parent = fk("comment_cases")
+    kind = s()
+    category = s()
+    priority = s()
+    status = s()
+    resolved = s()
+    phone = s()
+    consent = s()
+    context = C(JSON, nullable=False)
 
 
 class Audit(Base):

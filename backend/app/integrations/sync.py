@@ -512,6 +512,10 @@ def page_reply(db, a, v):
 
 
 def archive(db, a, v):
+    from app.services.interaction_cutoff import accepts
+
+    if not accepts(db, v.get("time")):
+        return 0
     if a.platform == "Facebook":
         if v["customer"] == a.external:
             page_reply(db, a, v)

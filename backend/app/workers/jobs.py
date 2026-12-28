@@ -1,12 +1,12 @@
+import json
 import logging
 import time
-from app.workers import youtube_pacing as pacing
-import json
 from concurrent.futures import ThreadPoolExecutor
 from threading import BoundedSemaphore
 
 from apscheduler.schedulers.background import BackgroundScheduler
 from sqlalchemy import update
+from sqlalchemy.exc import OperationalError
 
 from app.agents.workflow import process
 from app.core.config import DEMO, approved, env, reveal
@@ -16,6 +16,7 @@ from app.models import (
     Account,
     Audit,
     Comment,
+    CommentCase,
     Customer,
     Delivery,
     Dept,
@@ -33,11 +34,12 @@ from app.models import (
     Settings,
     Thread,
     now,
+    queue,
 )
 from app.schemas import Incoming
 from app.services import automation
-from app.models import queue
 from app.webhooks.meta import ingest
+from app.workers import youtube_pacing as pacing
 
 
 def log_reply(db, job, msg):
@@ -57,6 +59,10 @@ def log_reply(db, job, msg):
 
 
 def finish(db, j, persist=False):
+    if j.kind == "wa_reply":
+        from app.services.whatsapp import dispatch
+
+        return dispatch(db, j)
     if j.kind == "ingest":
         delivery = db.get(Delivery, j.target)
         try:
@@ -114,6 +120,7 @@ def finish(db, j, persist=False):
             else:
                 msg.status = "Delivery Verified"
                 automation.outcome(db, msg, True, "Delivery verified")
+
         log_reply(db, j, msg)
         db.add(
             Audit(
@@ -131,6 +138,10 @@ def finish(db, j, persist=False):
         }[j.kind],
         j.target,
     )
+    if j.kind == "notify" and not DEMO and not obj.lead:
+        if obj.external or obj.created < env("WHATSAPP_FORWARD_FROM", "9999"):
+            j.state, j.error = "Review", "Existing notification excluded from replay"
+            return
     if j.kind == "notify" and obj.lead and not DEMO and obj.status != "Preview":
         from app.services.notification import blockers
 
@@ -155,14 +166,134 @@ def finish(db, j, persist=False):
     review = obj if j.kind == "moderate" else None
     if j.kind == "moderate":
         obj = db.get(Comment, obj.comment)
+    case = None
+    if review and not review.authorized:
+        case = db.query(CommentCase).filter_by(comment=obj.id).first()
+    elif j.kind == "reply" and obj.sender == "AI" and obj.kind == "Private reply":
+        case = db.query(CommentCase).filter_by(private_message=obj.id).first()
+    retries = 9
     instagram = False
     try:
+        if case:
+            from app.services.comment_intake import Policy
+
+            policy = Policy(**(db.get(Settings, 1).comment_policy or {}))
+            retries = policy.retries
+            source = db.get(Message, db.get(Comment, case.comment).message)
+            customer = db.get(Customer, db.get(Thread, case.thread).customer)
+            callback = bool(not review and (source.decision or {}).get("callbackAck"))
+            if not review and case.context.get("trialSince"):
+                from app.services.engagement import feedback_removal
+
+                if (
+                    not policy.feedbackTrial
+                    or case.context["trialSince"] != policy.deleteSince
+                    or not feedback_removal(
+                        db.get(Settings, 1),
+                        db.get(Account, customer.account).platform,
+                        db.get(Comment, case.comment),
+                        source,
+                    )
+                ):
+                    raise api.ProviderError(
+                        "Disposable comment trial expired or disabled."
+                    )
+            if (
+                not policy.enabled
+                or (policy.manual and not callback and case.kind != "Complaint")
+                or db.get(Thread, case.thread).owner != "AI"
+            ):
+                raise api.ProviderError("Comment automation paused")
+            if review:
+                if (
+                    not policy.hide
+                    or not db.get(Settings, 1).automation
+                    or not db.get(Settings, 1).enabled
+                    or db.get(Account, customer.account).platform
+                    not in ("Instagram", "Facebook")
+                    or (source.decision or {}).get("complaintReview")
+                    or source.intent == "Complaints"
+                    or (source.decision or {}).get("sentiment") == "negative"
+                    and obj.category not in ("Spam", "Scam")
+                    or review.action != "Hide"
+                    or obj.category not in policy.categories
+                    or float(obj.confidence or 0) < policy.threshold
+                    or obj.visibility != "Visible"
+                    or case.kind == "Complaint"
+                ):
+                    raise api.ProviderError("Hide requires manual approval")
+            elif callback:
+                if (
+                    not policy.callbackDM
+                    or customer.consent != "yes"
+                    or case.consent != "yes"
+                    or not case.lead
+                ):
+                    raise api.ProviderError(
+                        "Private callback paused or consent unavailable"
+                    )
+            elif not (
+                policy.apology
+                if case.kind == "Complaint"
+                else policy.consentDM and customer.consent != "no"
+            ):
+                raise api.ProviderError("Private follow-up paused")
+            previous = (
+                db.query(Job)
+                .join(
+                    Review if review else Message,
+                    Job.target == (Review.id if review else Message.id),
+                )
+                .join(
+                    CommentCase,
+                    CommentCase.comment == Review.comment
+                    if review
+                    else CommentCase.private_message == Message.id,
+                )
+                .join(Thread, Thread.id == CommentCase.thread)
+                .join(Customer, Customer.id == Thread.customer)
+                .filter(
+                    Job.kind == j.kind,
+                    Job.state.in_(["Failed", "Review"]),
+                    Job.error != "Comment automation paused after provider failures. Check permissions.",
+                    Job.error != "Stopped before provider submission. No automatic replay.",
+                    Job.updated >= api.later(-3600),
+                    Customer.account == customer.account,
+                    Job.id != j.id,
+                )
+                .order_by(Job.updated.desc())
+                .limit(3)
+                .all()
+            )
+            if len(previous) >= 3 or any(
+                any(
+                    k in (failed.error or "").lower()
+                    for k in (
+                        "permission",
+                        "restricted",
+                        "expired",
+                        "190",
+                        "provider 10",
+                        "provider 200",
+                        "eligible",
+                        "blocked",
+                    )
+                )
+                for failed in previous
+            ):
+                raise api.ProviderError(
+                    "Comment automation paused after provider failures. Check permissions."
+                )
         manual = (
             review
             and review.authorized
             and review.action in ("Hide", "Restore")
             and env("ALLOW_MANUAL_MODERATION", "false").lower() == "true"
         )
+        if review and not review.authorized and not DEMO and not case:
+            raise api.ProviderError(
+                "Automatic hiding requires a configured comment case."
+            )
         if review and not review.authorized and not db.get(Settings, 1).auto_hide:
             raise api.ProviderError("Automatic moderation paused")
         if not DEMO and not manual and not approved(j.kind):
@@ -257,6 +388,13 @@ def finish(db, j, persist=False):
             obj.external = api.notify(db, obj)
             obj.status = "Accepted"
             obj.error = ""
+            if persist and not DEMO:
+                from app.webhooks.meta import reconcile_notice
+
+                db.flush()
+                reconcile_notice(db, obj)
+                if obj.status == "Failed":
+                    return
         else:
             if (
                 not obj.reply_key
@@ -264,6 +402,26 @@ def finish(db, j, persist=False):
                 or obj.status not in ("Queued", "AI Generated")
             ):
                 raise api.ProviderError("Missing reply approval or already processed")
+            if (
+                case
+                and persist
+                and db.get_bind().dialect.name == "sqlite"
+            ):
+                # Release the read transaction before claiming the private write.
+                # A concurrent webhook can otherwise make the WAL snapshot stale.
+                db.commit()
+                claimed = db.execute(
+                    update(Message)
+                    .where(
+                        Message.id == j.target,
+                        Message.status == "Queued",
+                        Message.external == "",
+                        Message.reply_key.is_not(None),
+                    )
+                    .values(status="Sending")
+                )
+                if claimed.rowcount != 1:
+                    raise api.Unknown("Private reply was already claimed")
             obj.status = "Sending"
             if persist:
                 db.commit()
@@ -271,10 +429,17 @@ def finish(db, j, persist=False):
             receipt = api.reply(db, obj)
             if not isinstance(receipt, str) or not receipt.strip():
                 raise api.Unknown("Missing reply ID")
+            # A concurrent webhook may have committed during provider I/O.
+            # Drop any read snapshot and write the receipt before loading
+            # expired job attributes. Never repeat the provider POST.
+            if persist and db.get_bind().dialect.name == "sqlite":
+                api.release_snapshot(db)
             obj.external = receipt
             obj.source_time = now()
             obj.error = ""
             obj.status = "Sent"
+            if persist:
+                db.flush()
             if obj.sender == "AI":
                 queue(db, "verify_reply", obj.id, due=api.later(3))
         j.state = "Done"
@@ -297,7 +462,7 @@ def finish(db, j, persist=False):
             else:
                 j.state = "Queued"
                 j.due = api.later(30)
-        elif j.attempts < (40 if j.kind == "publish" else 10):
+        elif j.attempts < (40 if j.kind == "publish" else retries + 1):
             j.state = "Queued"
             j.due = api.later(
                 min(60, 3 * 2 ** min(j.attempts, 5))
@@ -347,7 +512,63 @@ def finish(db, j, persist=False):
         obj.status = j.state
         obj.error = j.error
     if review:
-        review.result = j.error or obj.status
+        source_msg = db.get(Message, obj.message)
+        deletion_receipt = (
+            review.result
+            if review.action == "Delete"
+            and (review.result or "").startswith("DELETE HTTP")
+            else ""
+        )
+        review.result = j.error or (
+            f"Meta success · {obj.status} confirmed by readback"
+            if not DEMO
+            and db.get(
+                Account,
+                db.get(Customer, db.get(Thread, source_msg.thread).customer).account,
+            ).platform
+            in ("Facebook", "Instagram")
+            else obj.status
+        )
+        if review.action == "Delete" and review.created:
+            from datetime import datetime
+
+            elapsed = (
+                datetime.fromisoformat(now()) - datetime.fromisoformat(review.created)
+            ).total_seconds()
+            timing = [f"{elapsed:.2f}s from queue"]
+            if source_msg.source_time:
+                event_elapsed = (
+                    datetime.fromisoformat(now())
+                    - datetime.fromisoformat(source_msg.source_time)
+                ).total_seconds()
+                timing.append(f"{event_elapsed:.2f}s from comment")
+            review.result = " · ".join(
+                filter(None, [deletion_receipt, review.result, *timing])
+            )
+        if review.action == "Delete" and j.state == "Review":
+            source_msg.decision = {
+                **(source_msg.decision or {}),
+                "deleteUnconfirmed": True,
+            }
+        db.add(
+            Audit(
+                action="Moderation result",
+                detail=f"Comment #{obj.id} · {obj.category} · {review.action} · {review.result}"[
+                    :300
+                ],
+            )
+        )
+    if case:
+        db.add(
+            Audit(
+                platform=db.get(Account, db.get(Event, source.event).account).platform,
+                action="Comment hide" if review else "Private reply",
+                detail=f"Case #{case.id} · {j.state} · {obj.status} · {j.error or ''}"[
+                    :300
+                ],
+                department=case.department,
+            )
+        )
     if j.kind == "reply":
         log_reply(db, j, obj)
         if j.state in ("Failed", "Review"):
@@ -384,14 +605,30 @@ def run_job(job_id):
             db.info["dispatch"] = True
             finish(db, job, persist=True)
             db.commit()
-    except Exception:
-        with Session.begin() as db:
-            job = db.get(Job, job_id)
-            if job.state == "Running":
-                recover(db, job)
+    except Exception as exc:
+        logging.getLogger("uvicorn.error").error(
+            "Dispatch interrupted job=%s error=%s", job_id, type(exc).__name__
+        )
+        for attempt in range(3):
+            try:
+                with Session.begin() as db:
+                    job = db.get(Job, job_id)
+                    if job.state == "Running":
+                        recover(db, job)
+                return
+            except OperationalError:
+                time.sleep(0.25 * (attempt + 1))
 
 
 def recover(db, job):
+    if job.kind == "wa_reply":
+        msg = db.query(Message).filter_by(reply_key=job.key).first()
+        if not msg:
+            job.state = "Queued" if job.attempts < 3 else "Review"
+            return
+        if msg.status == "Sending":
+            msg.status = "Review"
+            msg.error = "Submission interrupted. Check Meta before retrying."
     if job.kind in ("ingest", "verify_reply"):
         job.state = "Queued"
         return
@@ -421,14 +658,92 @@ def recover(db, job):
         notice.error = "WhatsApp submission interrupted. Reconcile before retry."
     if job.kind == "reply":
         message = db.get(Message, job.target)
+        if message.kind == "Private reply" and message.external:
+            if message.status not in ("Delivery Verified", "Read", "Delivered"):
+                message.status = "Sent"
+                if (
+                    not db.query(Job)
+                    .filter_by(key=f"verify_reply:{message.id}")
+                    .first()
+                ):
+                    queue(db, "verify_reply", message.id)
+            job.state = "Done"
+            return
+        if (
+            message.kind == "Private reply"
+            and message.status == "Queued"
+        ):
+            # Sending is durably committed before the provider request.
+            message.decision = {
+                **(message.decision or {}),
+                "stoppedBeforeDispatch": True,
+            }
+            message.status = job.state = "Review"
+            message.error = job.error = (
+                "Stopped before provider submission. No automatic replay."
+            )
+            return
         message.status = "Review"
         automation.outcome(db, message, False, "Review")
         message.error = "Interrupted. Verify delivery on the platform."
     if job.kind == "moderate":
         review = db.get(Review, job.target)
         review.result = "Interrupted. Verify on platform."
-        db.get(Comment, review.comment).status = "Review"
+        comment = db.get(Comment, review.comment)
+        comment.status = "Review"
+        if review.action == "Delete":
+            source = db.get(Message, comment.message)
+            source.decision = {**(source.decision or {}), "deleteUnconfirmed": True}
     job.state = "Review"
+
+
+def moderate_verified_violations():
+    """Separate moderation transaction. Never affect private message delivery."""
+    from app.services.engagement import SUBMITTED_PRIVATE_REPLY, queue_violation_delete
+
+    if not approved("moderate"):
+        return
+    with Session.begin() as db:
+        cfg = db.get(Settings, 1)
+        if not (cfg.comment_policy or {}).get("deleteViolations"):
+            return
+        for dm in (
+            db.query(Message)
+            .join(CommentCase, CommentCase.private_message == Message.id)
+            .filter(
+                Message.kind == "Private reply",
+                Message.status.in_(SUBMITTED_PRIVATE_REPLY),
+                Message.source_time >= api.later(-60),
+                Message.external != "",
+            )
+        ):
+            queue_violation_delete(db, dm)
+
+
+def recover_private():
+    # A claimed job can outlive a crashed worker. Never repeat an uncertain POST.
+    with Session.begin() as db:
+        stale = (
+            db.query(Job)
+            .join(Message, Message.id == Job.target)
+            .filter(
+                Job.kind == "reply",
+                Job.demo == DEMO,
+                Job.state == "Running",
+                Job.updated < api.later(-600),
+                Message.kind == "Private reply",
+            )
+            .with_for_update()
+            .all()
+        )
+        for job in stale:
+            recover(db, job)
+            db.add(
+                Audit(
+                    action="Private reply interrupted",
+                    detail=f"Job #{job.id} · manual verification required",
+                )
+            )
 
 
 def tick(pool=None, slots=None):
@@ -436,13 +751,14 @@ def tick(pool=None, slots=None):
         rows = (
             db.query(Job.id, Job.kind)
             .filter_by(state="Queued", demo=DEMO)
+            .filter(Job.kind.in_(("ingest","publish","reply","verify_reply","notify","moderate","wa_reply")))
             .filter(Job.due <= now())
             .order_by(Job.due)
             .limit(32)
             .all()
         )
     for job_id, kind in rows:
-        if pool and kind in ("publish", "reply", "verify_reply", "notify"):
+        if pool and kind in ("publish", "reply", "verify_reply", "notify", "wa_reply"):
             if slots.acquire(blocking=False):
                 pool.submit(run_job, job_id).add_done_callback(
                     lambda _: slots.release()
@@ -557,8 +873,8 @@ def poll(ids=None):
                     db.commit()
                 from app.integrations.sync import (
                     archive,
-                    youtube_metadata,
                     reconcile_youtube,
+                    youtube_metadata,
                 )
 
                 own = {v.external for v in db.query(Account).filter_by(demo=False)}
@@ -675,7 +991,8 @@ def instagram_incoming(account, kind, cutoff):
     if public:
         path = account.external + "/media"
         params = dict(
-            fields="id,comments.limit(25){id,from,text,timestamp,hidden}", limit=10
+            fields="id,comments.limit(25){id,from,text,timestamp,hidden,replies.limit(25){id,from,text,timestamp,hidden}}",
+            limit=10,
         )
     else:
         path = (account.page_id or account.external) + "/conversations"
@@ -686,7 +1003,14 @@ def instagram_incoming(account, kind, cutoff):
         )
     result = api.graph(account, path, params=params)
     for group in result["data"]:
-        for item in group.get("comments" if public else "messages", {}).get("data", []):
+        items = group.get("comments" if public else "messages", {}).get("data", [])
+        if public:
+            items = [
+                item
+                for root in items
+                for item in [root, *root.get("replies", {}).get("data", [])]
+            ]
+        for item in items:
             sender = item.get("from") or {}
             uid = sender.get("id")
             raw = item.get("timestamp" if public else "created_time")
@@ -792,8 +1116,10 @@ def poll_meta():
     """Read-only backfill if Meta delivery is late. Never trigger AI on imports."""
     if DEMO:
         return
-    from app.integrations.sync import comments, archive, posts as sync_posts
     from sqlalchemy.exc import SQLAlchemyError
+
+    from app.integrations.sync import archive, comments
+    from app.integrations.sync import posts as sync_posts
 
     with Session() as db:
         ids = [
@@ -864,6 +1190,7 @@ def expire():
     with Session.begin() as db:
         cutoff = api.later(-86400 * db.get(Settings, 1).retention)
         for model, fields in [
+            (CommentCase, dict(phone="")),
             (Delivery, dict(payload="")),
             (Message, dict(body="", decision=None)),
             (Processed, dict(trace=None)),
@@ -887,7 +1214,29 @@ def scheduler():
     with Session.begin() as db:
         for job in db.query(Job).filter_by(state="Running", demo=DEMO):
             recover(db, job)
+    cfg_log = logging.getLogger("uvicorn.error")
+    with Session() as db:
+        cfg = db.get(Settings, 1)
+        policy = cfg.comment_policy or {}
+        cfg_log.info(
+            "Meta complaints private-only active=%s apology=%s hide=%s categories=%s threshold=%s",
+            bool(policy.get("enabled") and cfg.enabled and cfg.automation),
+            bool(cfg.private and policy.get("apology") and approved("reply")),
+            bool(cfg.auto_hide and policy.get("hide") and approved("moderate")),
+            policy.get("categories"),
+            policy.get("threshold"),
+        )
     sched = BackgroundScheduler(timezone="UTC")
+    sched.add_job(
+        moderate_verified_violations,
+        "interval",
+        seconds=1,
+        max_instances=1,
+        id="verified_violation_deletion",
+    )
+    sched.add_job(
+        recover_private, "interval", seconds=60, max_instances=1, id="private_recovery"
+    )
     if DEMO:
         sched.add_job(tick, "interval", seconds=2, max_instances=1, id="dispatch")
     else:
@@ -915,9 +1264,11 @@ def scheduler():
         id="youtube_comments",
     )
     if not DEMO:
-        from app.services.facebook_live import poll as facebook_poll
-        from app.workers.meta_dm import poll as dm_poll, check_subscriptions
         from datetime import datetime, timezone
+
+        from app.services.facebook_live import poll as facebook_poll
+        from app.workers.meta_dm import check_subscriptions
+        from app.workers.meta_dm import poll as dm_poll
 
         sched.add_job(
             check_subscriptions,

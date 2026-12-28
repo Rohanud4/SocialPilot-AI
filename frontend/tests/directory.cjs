@@ -28,6 +28,33 @@ function load(file) {
   return module;
 }
 const { Directory } = load(path.join(root, "components/directory.tsx"));
+test("Customer profile includes purchase history and post filter", () => {
+  const { CustomerHistory } = load(path.join(root, "components/directory.tsx"));
+  const html = renderToStaticMarkup(
+    React.createElement(CustomerHistory, { id: 11, admin: false }),
+  );
+  assert.ok(
+    html.includes("Purchase history") && html.includes("Post or Reel ID"),
+  );
+  assert.ok(!html.includes("Link history"));
+});
+test("Comment cases renders source filters without exposing outbound actions", () => {
+  const { CommentCases } = load(
+    path.join(root, "components/comment-cases.tsx"),
+  );
+  const html = renderToStaticMarkup(
+    React.createElement(CommentCases, {
+      data: { admin: false, departments: [] },
+      initial: "Complaint",
+    }),
+  );
+  assert.ok(
+    html.includes("Complaint") &&
+      html.includes("Customer or phone") &&
+      html.includes("Oldest first"),
+  );
+  assert.ok(!html.includes("Save policy") && !html.includes("Delete comment"));
+});
 for (const mode of ["contacts", "leads"])
   test(mode + " directory renders without an Inbox composer", () => {
     for (const admin of [true, false]) {

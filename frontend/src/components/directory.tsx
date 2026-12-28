@@ -15,6 +15,9 @@ const stages = [
   "Closed",
 ];
 const blank = {
+  source: "",
+  product: "",
+  oldest: false,
   search: "",
   department: null as number | null,
   platform: "",
@@ -76,7 +79,7 @@ export function ContactCard({ v, open }: { v: Row; open: () => void }) {
         </small>
       </div>
       <div>
-        <b>{v.product || "Product not specified"}</b>
+        <b>{v.product || "Product: Not specified"}</b>
         <p>{v.query || "Awaiting inquiry details"}</p>
       </div>
       <dl>
@@ -101,6 +104,170 @@ export function ContactCard({ v, open }: { v: Row; open: () => void }) {
         </Button>
       </div>
     </article>
+  );
+}
+export function CustomerHistory({
+  id,
+  admin,
+  run,
+  busy,
+}: {
+  id: number;
+  admin: boolean;
+  run: Props["run"];
+  busy: boolean;
+}) {
+  const [result, show] = useState<Row>(),
+    [error, fail] = useState(""),
+    [page, move] = useState(1),
+    [post, filter] = useState(""),
+    [version, refresh] = useState(0);
+  useEffect(() => {
+    let active = true;
+    async function load() {
+      try {
+        const data = await api(
+          "crm/customers/" +
+            id +
+            "/history?" +
+            new URLSearchParams({ page: String(page), post }),
+        );
+        if (active) {
+          show(data);
+          fail("");
+        }
+      } catch (e: any) {
+        if (active) fail(e.message);
+      }
+    }
+    const timer = setTimeout(load, 180),
+      loop = setInterval(() => {
+        if (!document.hidden) load();
+      }, 12000);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      clearInterval(loop);
+    };
+  }, [id, page, post, version]);
+  return (
+    <section className="my-4 grid gap-3">
+      <h3>Purchase history · Customer #{id}</h3>
+      {error && <p role="alert">{error}</p>}
+      {result && (
+        <>
+          <p>
+            {result.products} product interests · {result.total} interactions ·{" "}
+            {result.leads.length} leads
+          </p>
+          {result.first && (
+            <small>
+              First {date(result.first)} · Latest {date(result.latest)}
+            </small>
+          )}
+          {result.leads.map((l: Row) => (
+            <div key={l.code}>
+              <b>
+                {l.code} · {l.product}
+              </b>
+              <p>
+                {l.intent} · {l.department} · {l.status}
+              </p>
+            </div>
+          ))}
+          {result.ids.length > 1 && (
+            <p>Verified profiles · {result.ids.join(", ")}</p>
+          )}
+          {admin && result.ids.length === 1 && (
+            <details>
+              <summary>Link a verified Facebook or Instagram profile</summary>
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const other = Number(
+                    new FormData(e.currentTarget).get("other"),
+                  );
+                  const saved = await run(
+                    () =>
+                      api("crm/customers/" + id + "/link", {
+                        other,
+                        independentlyVerified: true,
+                      }),
+                    "Profiles linked",
+                  );
+                  if (saved) refresh((n) => n + 1);
+                }}
+              >
+                <label>
+                  Other customer ID
+                  <input name="other" type="number" min="1" required />
+                </label>
+                <label>
+                  <input type="checkbox" required /> I verified that the same
+                  person controls both accounts independently of name or phone.
+                </label>
+                <Button disabled={busy} type="submit">
+                  Link history
+                </Button>
+              </form>
+            </details>
+          )}
+        </>
+      )}
+      <label>
+        Post or Reel ID
+        <input
+          type="search"
+          value={post}
+          placeholder="All posts and DMs"
+          onChange={(e) => {
+            filter(e.target.value);
+            move(1);
+          }}
+        />
+      </label>
+      {result?.history.map((m: Row) => (
+        <article key={m.id} className="border-l-2 pl-3">
+          <small>
+            {date(m.time)} · {m.platform} · {m.kind} {m.lead}{" "}
+            {m.ticket && " · Complaint #" + m.ticket}
+          </small>
+          <p>{m.text || "Content expired"}</p>
+          <small>
+            {m.product} · {m.intent} · {m.status} · Consent {m.consent}
+          </small>
+          {m.post && (
+            <p>
+              Post {m.post}{" "}
+              {/^https:\/\//.test(m.url) && (
+                <a
+                  className="link"
+                  href={m.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  Open post
+                </a>
+              )}
+            </p>
+          )}
+        </article>
+      ))}
+      {result && result.total > 30 && (
+        <div className="actions">
+          <Button disabled={page === 1} onClick={() => move(page - 1)}>
+            Previous
+          </Button>
+          {page}
+          <Button
+            disabled={page * 30 >= result.total}
+            onClick={() => move(page + 1)}
+          >
+            Next
+          </Button>
+        </div>
+      )}
+    </section>
   );
 }
 export function Directory({
@@ -130,8 +297,10 @@ export function Directory({
     search: filters.search || search,
   });
   useEffect(() => {
-    let active = true;
+    let active = true, loading = false;
     async function load() {
+      if (loading || !active) return;
+      loading = true;
       try {
         const result = await api("crm/search", JSON.parse(query));
         if (active) {
@@ -143,13 +312,16 @@ export function Directory({
           fail(e.message);
           show(undefined);
         }
+      } finally {
+        loading = false;
       }
     }
+    const refresh = () => { if (!document.hidden) load(); };
+    document.addEventListener("visibilitychange", refresh);
     const timer = setTimeout(load, 200),
-      loop = setInterval(() => {
-        if (!document.hidden) load();
-      }, 15000);
+      loop = setInterval(refresh, 5000);
     return () => {
+      document.removeEventListener("visibilitychange", refresh);
       active = false;
       clearTimeout(timer);
       clearInterval(loop);
@@ -230,7 +402,58 @@ export function Directory({
         )}
       </div>
       <section>
+        {leads && list?.counts && (
+          <div className="flex flex-wrap gap-3 mb-3">
+            {Object.entries(list.counts).map(([k, v]) => (
+              <span key={k} className="crmState">
+                {k} · {String(v)}
+              </span>
+            ))}
+            <details>
+              <summary>By product</summary>
+              {Object.entries(list.byProduct || {}).map(([k, v]) => (
+                <p key={k}>
+                  {k} · {String(v)}
+                </p>
+              ))}
+            </details>
+          </div>
+        )}
         <div className="crmFilters">
+          {leads && (
+            <>
+              <label>
+                Source
+                <select
+                  value={filters.source}
+                  onChange={(e) => filter({ source: e.target.value })}
+                >
+                  <option value="">All sources</option>
+                  <option>Comment</option>
+                  <option>DM</option>
+                </select>
+              </label>
+              <label>
+                Product
+                <input
+                  value={filters.product}
+                  onChange={(e) => filter({ product: e.target.value })}
+                />
+              </label>
+              <label>
+                Order
+                <select
+                  value={String(filters.oldest)}
+                  onChange={(e) =>
+                    filter({ oldest: e.target.value === "true" })
+                  }
+                >
+                  <option value="false">Newest first</option>
+                  <option value="true">Oldest first</option>
+                </select>
+              </label>
+            </>
+          )}
           <label>
             Search
             <input
@@ -270,7 +493,7 @@ export function Directory({
             >
               <option value="">All statuses</option>
               {(leads
-                ? stages
+                ? [...stages, "Pending Consent"]
                 : [
                     ...stages,
                     "Awaiting consent",
@@ -339,6 +562,13 @@ export function Directory({
                           <span>
                             <b>{v.name}</b>
                             <small>
+                              {v.returning
+                                ? "Returning customer"
+                                : "New customer"}{" "}
+                              · {v.history?.interests || 0} products ·{" "}
+                              {v.history?.interactions || 0} interactions
+                            </small>
+                            <small>
                               {v.platform}
                               {v.username ? " · " + v.username : ""}
                             </small>
@@ -360,7 +590,7 @@ export function Directory({
                         </small>
                       </td>
                       <td>
-                        <b>{v.product || "—"}</b>
+                        <b>{v.product || "Product: Not specified"}</b>
                         <small className="line-clamp-2">{v.query}</small>
                       </td>
                       <td>{v.team || "Unassigned"}</td>
@@ -462,9 +692,16 @@ export function Directory({
             )}
             <p>Department · {r.team || "Unassigned"}</p>
             <p>
-              {r.product || "Product not specified"} · {r.intent}
+              {r.product || "Product: Not specified"} · {r.intent}
             </p>
             <p>{r.query}</p>
+            <CustomerHistory
+              key={r.id}
+              id={r.id}
+              admin={data.admin}
+              run={run}
+              busy={busy}
+            />
             {r.summary && <p>Summary · {r.summary}</p>}
             <p>WhatsApp · {r.whatsapp || "No notification"}</p>
             {r.reason && <small>{r.reason}</small>}

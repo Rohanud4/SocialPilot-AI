@@ -6,6 +6,7 @@ alembic
 pydantic>=2.12
 python-dotenv
 httpx
+PyJWT>=2.10,<3
 langgraph>=1,<2
 langchain-core
 APScheduler>=3.11,<4

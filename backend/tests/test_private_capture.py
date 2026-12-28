@@ -39,6 +39,17 @@ def policy(**kwargs):
         db.get(Settings, 1).capture = kwargs
 
 
+def test_fresh_explicit_callback_after_optout():
+    turn("Do not call")
+    turn("Price?")
+    result = turn("Please call me, my number is +1 202-555-0123")
+    with Session() as db:
+        customer = db.query(Customer).one()
+        assert customer.consent == "yes" and customer.phone
+        assert db.query(Consent).filter_by(decision="no").count()
+        assert db.query(Consent).filter_by(decision="yes").count()
+
+
 @pytest.mark.parametrize(
     "q,expected",
     [
@@ -183,3 +194,76 @@ def test_replay_and_mobile_validation():
     assert turn("Call me +1 202-555-0123", event="same") == {"duplicate": True}
     with Session() as db:
         assert db.query(Lead).count() == 1 and db.query(Consent).count() == 1
+
+
+@pytest.mark.parametrize("platform", ["Instagram", "Facebook"])
+@pytest.mark.parametrize("text", ["Price?", "Price kya hai", "कीमत क्या है", "किंमत किती आहे"])
+def test_private_disclosure_number(platform, text):
+    question = turn(text, platform)["decision"]["customer_reply"]
+    assert "Sales" in question and "WhatsApp" in question
+    with Session.begin() as db:
+        m = db.query(Message).filter_by(sender="AI").one()
+        m.status, m.external = "Sent", "receipt"
+    result = turn("My number is +1 202-555-0123", platform)
+    assert result["lead"] and result["decision"]["contact_available"]
+    assert not turn("Broken product", platform)["lead"]
+
+
+@pytest.mark.parametrize("answer", ["The courier is +1 202-555-0123", "Order ID +1 202-555-0123", "No calls +1 202-555-0123"])
+def test_unrelated_number_not_callback(answer):
+    turn("Price?")
+    with Session.begin() as db:
+        m = db.query(Message).filter_by(sender="AI").one()
+        m.status, m.external = "Delivered", "receipt"
+    assert not turn(answer)["lead"]
+    with Session() as db:
+        assert not db.query(Customer).one().phone
+        assert not db.query(Consent).filter_by(decision="yes").count()
+
+
+@pytest.mark.parametrize("reason", ["stale", "draft", "edited", "different_department", "optout"])
+def test_private_number_needs_current_disclosure(reason):
+    from app.core.config import seal
+
+    turn("Price?")
+    with Session.begin() as db:
+        prompt = db.query(Message).filter_by(sender="AI").one()
+        prompt.status, prompt.external = "Sent", "receipt"
+        if reason == "stale":
+            prompt.source_time = "2020-01-01T00:00:00+00:00"
+        elif reason == "draft":
+            prompt.status = "Draft"
+        elif reason == "edited":
+            prompt.body = seal("What is your order number?")
+        elif reason == "different_department":
+            prompt.decision = {"callbackScope": [2, "Complaints", None, ""]}
+        else:
+            db.query(Customer).one().consent = "no"
+    assert not turn("+1 202-555-0123")["lead"]
+    with Session() as db:
+        assert not db.query(Consent).filter_by(decision="yes").count()
+
+
+def test_contextual_consent_reuse_does_not_repeat_request():
+    turn("Solar camera price?")
+    with Session.begin() as db:
+        prompt = db.query(Message).filter_by(sender="AI").one()
+        prompt.status, prompt.external = "Delivery Verified", "receipt"
+    first = turn("+1 202-555-0123")["lead"]
+    again = turn("Solar camera price?")
+    assert first and again["lead"] == first
+    assert "number" not in again["decision"]["customer_reply"]
+    with Session() as db:
+        assert db.query(Consent).count() == db.query(Notice).count() == 1
+
+
+def test_draft_does_not_supersede_delivered_callback_request():
+    from app.core.config import seal
+
+    turn("Price?")
+    with Session.begin() as db:
+        prompt = db.query(Message).filter_by(sender="AI").one()
+        prompt.status, prompt.external = "Sent", "receipt"
+        db.add(Message(thread=prompt.thread, kind="Private reply", sender="AI",
+                       body=seal("Unsent draft"), status="Draft"))
+    assert turn("+1 202-555-0123")["lead"]

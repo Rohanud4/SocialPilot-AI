@@ -1,0 +1,207 @@
+﻿id,message,language,intent,sentiment,reply,action,department,channel,requires_live_data,moderation_review,auto_delete
+SP0001,Great product,en,positive_feedback,positive,Thanks for your feedback! We appreciate your support.,public_reply,none,any,False,False,False
+SP0002,Love it,en,positive_feedback,positive,Thanks for your feedback! We appreciate your support.,public_reply,none,any,False,False,False
+SP0003,Amazing quality,en,positive_feedback,positive,Thanks for your feedback! We appreciate your support.,public_reply,none,any,False,False,False
+SP0004,Excellent service,en,positive_feedback,positive,Thanks for your feedback! We appreciate your support.,public_reply,none,any,False,False,False
+SP0005,Very nice,en,positive_feedback,positive,Thanks for your feedback! We appreciate your support.,public_reply,none,any,False,False,False
+SP0006,😍,en,positive_feedback,positive,Thanks for your feedback! We appreciate your support.,public_reply,none,any,False,False,False
+SP0007,Highly recommended,en,positive_feedback,positive,Thanks for your feedback! We appreciate your support.,public_reply,none,any,False,False,False
+SP0008,Looks amazing,en,positive_feedback,positive,Thanks for your feedback! We appreciate your support.,public_reply,none,any,False,False,False
+SP0009,Bahut acha product,hinglish,positive_feedback,positive,Thank you! Aapka feedback hamare liye important hai.,public_reply,none,any,False,False,False
+SP0010,Mast hai,hinglish,positive_feedback,positive,Thank you! Aapka feedback hamare liye important hai.,public_reply,none,any,False,False,False
+SP0011,Badiya quality,hinglish,positive_feedback,positive,Thank you! Aapka feedback hamare liye important hai.,public_reply,none,any,False,False,False
+SP0012,Ek number,hinglish,positive_feedback,positive,Thank you! Aapka feedback hamare liye important hai.,public_reply,none,any,False,False,False
+SP0013,Accha laga,hinglish,positive_feedback,positive,Thank you! Aapka feedback hamare liye important hai.,public_reply,none,any,False,False,False
+SP0014,Bohot sundar,hinglish,positive_feedback,positive,Thank you! Aapka feedback hamare liye important hai.,public_reply,none,any,False,False,False
+SP0015,Kamal hai,hinglish,positive_feedback,positive,Thank you! Aapka feedback hamare liye important hai.,public_reply,none,any,False,False,False
+SP0016,Best hai bhai,hinglish,positive_feedback,positive,Thank you! Aapka feedback hamare liye important hai.,public_reply,none,any,False,False,False
+SP0017,बहुत अच्छा है,hi,positive_feedback,positive,धन्यवाद! आपका feedback हमारे लिए महत्वपूर्ण है।,public_reply,none,any,False,False,False
+SP0018,शानदार प्रोडक्ट,hi,positive_feedback,positive,धन्यवाद! आपका feedback हमारे लिए महत्वपूर्ण है।,public_reply,none,any,False,False,False
+SP0019,बेहतरीन क्वालिटी,hi,positive_feedback,positive,धन्यवाद! आपका feedback हमारे लिए महत्वपूर्ण है।,public_reply,none,any,False,False,False
+SP0020,मुझे पसंद आया,hi,positive_feedback,positive,धन्यवाद! आपका feedback हमारे लिए महत्वपूर्ण है।,public_reply,none,any,False,False,False
+SP0021,Bad product,en,ordinary_negative_feedback,negative,We’re sorry to hear this. Could you share what disappointed you so we can help?,public_apology_and_private_followup,complaints,any,False,False,False
+SP0022,Poor quality,en,ordinary_negative_feedback,negative,We’re sorry to hear this. Could you share what disappointed you so we can help?,public_apology_and_private_followup,complaints,any,False,False,False
+SP0023,Waste of money,en,ordinary_negative_feedback,negative,We’re sorry to hear this. Could you share what disappointed you so we can help?,public_apology_and_private_followup,complaints,any,False,False,False
+SP0024,Not recommended,en,ordinary_negative_feedback,negative,We’re sorry to hear this. Could you share what disappointed you so we can help?,public_apology_and_private_followup,complaints,any,False,False,False
+SP0025,Very disappointed,en,ordinary_negative_feedback,negative,We’re sorry to hear this. Could you share what disappointed you so we can help?,public_apology_and_private_followup,complaints,any,False,False,False
+SP0026,Worst experience,en,ordinary_negative_feedback,negative,We’re sorry to hear this. Could you share what disappointed you so we can help?,public_apology_and_private_followup,complaints,any,False,False,False
+SP0027,👎,en,ordinary_negative_feedback,negative,We’re sorry to hear this. Could you share what disappointed you so we can help?,public_apology_and_private_followup,complaints,any,False,False,False
+SP0028,Not worth it,en,ordinary_negative_feedback,negative,We’re sorry to hear this. Could you share what disappointed you so we can help?,public_apology_and_private_followup,complaints,any,False,False,False
+SP0029,Premium price cheap quality,en,ordinary_negative_feedback,negative,We’re sorry to hear this. Could you share what disappointed you so we can help?,public_apology_and_private_followup,complaints,any,False,False,False
+SP0030,What a joke,en,ordinary_negative_feedback,negative,We’re sorry to hear this. Could you share what disappointed you so we can help?,public_apology_and_private_followup,complaints,any,False,False,False
+SP0031,Bekar product,hinglish,ordinary_negative_feedback,negative,"Sorry, aapka experience achha nahi raha. Kya aap bata sakte hain ki kya problem hui?",public_apology_and_private_followup,complaints,any,False,False,False
+SP0032,Ghatiya quality,hinglish,ordinary_negative_feedback,negative,"Sorry, aapka experience achha nahi raha. Kya aap bata sakte hain ki kya problem hui?",public_apology_and_private_followup,complaints,any,False,False,False
+SP0033,Paisa barbaad,hinglish,ordinary_negative_feedback,negative,"Sorry, aapka experience achha nahi raha. Kya aap bata sakte hain ki kya problem hui?",public_apology_and_private_followup,complaints,any,False,False,False
+SP0034,Bakwas hai,hinglish,ordinary_negative_feedback,negative,"Sorry, aapka experience achha nahi raha. Kya aap bata sakte hain ki kya problem hui?",public_apology_and_private_followup,complaints,any,False,False,False
+SP0035,Pasand nhi aaya,hinglish,ordinary_negative_feedback,negative,"Sorry, aapka experience achha nahi raha. Kya aap bata sakte hain ki kya problem hui?",public_apology_and_private_followup,complaints,any,False,False,False
+SP0036,Bohot kharab,hinglish,ordinary_negative_feedback,negative,"Sorry, aapka experience achha nahi raha. Kya aap bata sakte hain ki kya problem hui?",public_apology_and_private_followup,complaints,any,False,False,False
+SP0037,Mat kharidna,hinglish,ordinary_negative_feedback,negative,"Sorry, aapka experience achha nahi raha. Kya aap bata sakte hain ki kya problem hui?",public_apology_and_private_followup,complaints,any,False,False,False
+SP0038,Quality achi nahi,hinglish,ordinary_negative_feedback,negative,"Sorry, aapka experience achha nahi raha. Kya aap bata sakte hain ki kya problem hui?",public_apology_and_private_followup,complaints,any,False,False,False
+SP0039,Naam bade darshan chote,hinglish,ordinary_negative_feedback,negative,"Sorry, aapka experience achha nahi raha. Kya aap bata sakte hain ki kya problem hui?",public_apology_and_private_followup,complaints,any,False,False,False
+SP0040,Wah kya ghatiya quality hai,hinglish,ordinary_negative_feedback,negative,"Sorry, aapka experience achha nahi raha. Kya aap bata sakte hain ki kya problem hui?",public_apology_and_private_followup,complaints,any,False,False,False
+SP0041,घटिया प्रोडक्ट,hi,ordinary_negative_feedback,negative,हमें खेद है। कृपया बताएं कि आपको क्या समस्या हुई ताकि हम मदद कर सकें।,public_apology_and_private_followup,complaints,any,False,False,False
+SP0042,पैसे बर्बाद,hi,ordinary_negative_feedback,negative,हमें खेद है। कृपया बताएं कि आपको क्या समस्या हुई ताकि हम मदद कर सकें।,public_apology_and_private_followup,complaints,any,False,False,False
+SP0043,बहुत खराब,hi,ordinary_negative_feedback,negative,हमें खेद है। कृपया बताएं कि आपको क्या समस्या हुई ताकि हम मदद कर सकें।,public_apology_and_private_followup,complaints,any,False,False,False
+SP0044,पसंद नहीं आया,hi,ordinary_negative_feedback,negative,हमें खेद है। कृपया बताएं कि आपको क्या समस्या हुई ताकि हम मदद कर सकें।,public_apology_and_private_followup,complaints,any,False,False,False
+SP0045,Price?,en,price_enquiry,neutral,Please share the product name or link so we can confirm the current price.,verified_price_lookup_or_reply,sales,any,True,False,False
+SP0046,How much?,en,price_enquiry,neutral,Please share the product name or link so we can confirm the current price.,verified_price_lookup_or_reply,sales,any,True,False,False
+SP0047,Cost please,en,price_enquiry,neutral,Please share the product name or link so we can confirm the current price.,verified_price_lookup_or_reply,sales,any,True,False,False
+SP0048,What is the price,en,price_enquiry,neutral,Please share the product name or link so we can confirm the current price.,verified_price_lookup_or_reply,sales,any,True,False,False
+SP0049,Price details,en,price_enquiry,neutral,Please share the product name or link so we can confirm the current price.,verified_price_lookup_or_reply,sales,any,True,False,False
+SP0050,Rate?,en,price_enquiry,neutral,Please share the product name or link so we can confirm the current price.,verified_price_lookup_or_reply,sales,any,True,False,False
+SP0051,How much does it cost,en,price_enquiry,neutral,Please share the product name or link so we can confirm the current price.,verified_price_lookup_or_reply,sales,any,True,False,False
+SP0052,Tell me the price,en,price_enquiry,neutral,Please share the product name or link so we can confirm the current price.,verified_price_lookup_or_reply,sales,any,True,False,False
+SP0053,Kitne ka hai,hinglish,price_enquiry,neutral,"Product ka naam ya link share kijiye, hum current price confirm karenge.",verified_price_lookup_or_reply,sales,any,True,False,False
+SP0054,Price kya hai,hinglish,price_enquiry,neutral,"Product ka naam ya link share kijiye, hum current price confirm karenge.",verified_price_lookup_or_reply,sales,any,True,False,False
+SP0055,Rate batao,hinglish,price_enquiry,neutral,"Product ka naam ya link share kijiye, hum current price confirm karenge.",verified_price_lookup_or_reply,sales,any,True,False,False
+SP0056,Kitna padega,hinglish,price_enquiry,neutral,"Product ka naam ya link share kijiye, hum current price confirm karenge.",verified_price_lookup_or_reply,sales,any,True,False,False
+SP0057,Kitne rupaye,hinglish,price_enquiry,neutral,"Product ka naam ya link share kijiye, hum current price confirm karenge.",verified_price_lookup_or_reply,sales,any,True,False,False
+SP0058,Bhai price,hinglish,price_enquiry,neutral,"Product ka naam ya link share kijiye, hum current price confirm karenge.",verified_price_lookup_or_reply,sales,any,True,False,False
+SP0059,Iska dam kya hai,hinglish,price_enquiry,neutral,"Product ka naam ya link share kijiye, hum current price confirm karenge.",verified_price_lookup_or_reply,sales,any,True,False,False
+SP0060,Prise batao,hinglish,price_enquiry,neutral,"Product ka naam ya link share kijiye, hum current price confirm karenge.",verified_price_lookup_or_reply,sales,any,True,False,False
+SP0061,कीमत क्या है,hi,price_enquiry,neutral,कृपया प्रोडक्ट का नाम या लिंक भेजें ताकि हम सही कीमत बता सकें।,verified_price_lookup_or_reply,sales,any,True,False,False
+SP0062,कितने का है,hi,price_enquiry,neutral,कृपया प्रोडक्ट का नाम या लिंक भेजें ताकि हम सही कीमत बता सकें।,verified_price_lookup_or_reply,sales,any,True,False,False
+SP0063,दाम बताओ,hi,price_enquiry,neutral,कृपया प्रोडक्ट का नाम या लिंक भेजें ताकि हम सही कीमत बता सकें।,verified_price_lookup_or_reply,sales,any,True,False,False
+SP0064,रेट क्या है,hi,price_enquiry,neutral,कृपया प्रोडक्ट का नाम या लिंक भेजें ताकि हम सही कीमत बता सकें।,verified_price_lookup_or_reply,sales,any,True,False,False
+SP0065,What are the features?,en,product_enquiry,neutral,Please tell us which product and feature you want to know about.,knowledge_base_lookup,sales,any,True,False,False
+SP0066,Which material is used?,en,product_enquiry,neutral,Please tell us which product and feature you want to know about.,knowledge_base_lookup,sales,any,True,False,False
+SP0067,Is it waterproof?,en,product_enquiry,neutral,Please tell us which product and feature you want to know about.,knowledge_base_lookup,sales,any,True,False,False
+SP0068,What sizes are available?,en,product_enquiry,neutral,Please tell us which product and feature you want to know about.,knowledge_base_lookup,sales,any,True,False,False
+SP0069,Is it available?,en,product_enquiry,neutral,Please tell us which product and feature you want to know about.,knowledge_base_lookup,sales,any,True,False,False
+SP0070,Does it have warranty?,en,product_enquiry,neutral,Please tell us which product and feature you want to know about.,knowledge_base_lookup,sales,any,True,False,False
+SP0071,Features kya hai,hinglish,product_enquiry,neutral,Kaunsa product aur feature chahiye? Details share kijiye.,knowledge_base_lookup,sales,any,True,False,False
+SP0072,Material konsa hai,hinglish,product_enquiry,neutral,Kaunsa product aur feature chahiye? Details share kijiye.,knowledge_base_lookup,sales,any,True,False,False
+SP0073,Waterproof hai kya,hinglish,product_enquiry,neutral,Kaunsa product aur feature chahiye? Details share kijiye.,knowledge_base_lookup,sales,any,True,False,False
+SP0074,Size milega kya,hinglish,product_enquiry,neutral,Kaunsa product aur feature chahiye? Details share kijiye.,knowledge_base_lookup,sales,any,True,False,False
+SP0075,Stock me hai kya,hinglish,product_enquiry,neutral,Kaunsa product aur feature chahiye? Details share kijiye.,knowledge_base_lookup,sales,any,True,False,False
+SP0076,Warranty hai kya,hinglish,product_enquiry,neutral,Kaunsa product aur feature chahiye? Details share kijiye.,knowledge_base_lookup,sales,any,True,False,False
+SP0077,क्या फीचर हैं,hi,product_enquiry,neutral,कृपया प्रोडक्ट और जिस फीचर की जानकारी चाहिए उसका नाम बताएं।,knowledge_base_lookup,sales,any,True,False,False
+SP0078,कौन सा मटेरियल है,hi,product_enquiry,neutral,कृपया प्रोडक्ट और जिस फीचर की जानकारी चाहिए उसका नाम बताएं।,knowledge_base_lookup,sales,any,True,False,False
+SP0079,क्या उपलब्ध है,hi,product_enquiry,neutral,कृपया प्रोडक्ट और जिस फीचर की जानकारी चाहिए उसका नाम बताएं।,knowledge_base_lookup,sales,any,True,False,False
+SP0080,वारंटी है क्या,hi,product_enquiry,neutral,कृपया प्रोडक्ट और जिस फीचर की जानकारी चाहिए उसका नाम बताएं।,knowledge_base_lookup,sales,any,True,False,False
+SP0081,Received damaged product,en,product_complaint,negative,We’re sorry about this. Please share your order reference and issue details privately so our team can investigate.,private_followup_create_ticket,complaints,any,False,False,False
+SP0082,Wrong item delivered,en,product_complaint,negative,We’re sorry about this. Please share your order reference and issue details privately so our team can investigate.,private_followup_create_ticket,complaints,any,False,False,False
+SP0083,Product stopped working,en,product_complaint,negative,We’re sorry about this. Please share your order reference and issue details privately so our team can investigate.,private_followup_create_ticket,complaints,any,False,False,False
+SP0084,Missing item,en,product_complaint,negative,We’re sorry about this. Please share your order reference and issue details privately so our team can investigate.,private_followup_create_ticket,complaints,any,False,False,False
+SP0085,Item is broken,en,product_complaint,negative,We’re sorry about this. Please share your order reference and issue details privately so our team can investigate.,private_followup_create_ticket,complaints,any,False,False,False
+SP0086,Received defective item,en,product_complaint,negative,We’re sorry about this. Please share your order reference and issue details privately so our team can investigate.,private_followup_create_ticket,complaints,any,False,False,False
+SP0087,Damaged product mila,hinglish,product_complaint,negative,"Sorry, aapko problem hui. Order reference aur issue ki details DM mein share kijiye.",private_followup_create_ticket,complaints,any,False,False,False
+SP0088,Galat item bheja,hinglish,product_complaint,negative,"Sorry, aapko problem hui. Order reference aur issue ki details DM mein share kijiye.",private_followup_create_ticket,complaints,any,False,False,False
+SP0089,Product chal nahi raha,hinglish,product_complaint,negative,"Sorry, aapko problem hui. Order reference aur issue ki details DM mein share kijiye.",private_followup_create_ticket,complaints,any,False,False,False
+SP0090,Saman tuta hua hai,hinglish,product_complaint,negative,"Sorry, aapko problem hui. Order reference aur issue ki details DM mein share kijiye.",private_followup_create_ticket,complaints,any,False,False,False
+SP0091,Item missing hai,hinglish,product_complaint,negative,"Sorry, aapko problem hui. Order reference aur issue ki details DM mein share kijiye.",private_followup_create_ticket,complaints,any,False,False,False
+SP0092,Kharab piece mila,hinglish,product_complaint,negative,"Sorry, aapko problem hui. Order reference aur issue ki details DM mein share kijiye.",private_followup_create_ticket,complaints,any,False,False,False
+SP0093,टूटा हुआ सामान मिला,hi,product_complaint,negative,हमें खेद है। कृपया ऑर्डर नंबर और समस्या की जानकारी निजी संदेश में भेजें।,private_followup_create_ticket,complaints,any,False,False,False
+SP0094,गलत सामान आया,hi,product_complaint,negative,हमें खेद है। कृपया ऑर्डर नंबर और समस्या की जानकारी निजी संदेश में भेजें।,private_followup_create_ticket,complaints,any,False,False,False
+SP0095,प्रोडक्ट काम नहीं कर रहा,hi,product_complaint,negative,हमें खेद है। कृपया ऑर्डर नंबर और समस्या की जानकारी निजी संदेश में भेजें।,private_followup_create_ticket,complaints,any,False,False,False
+SP0096,सामान गायब है,hi,product_complaint,negative,हमें खेद है। कृपया ऑर्डर नंबर और समस्या की जानकारी निजी संदेश में भेजें।,private_followup_create_ticket,complaints,any,False,False,False
+SP0097,I want a refund,en,refund_request,negative,Please share your order reference privately. We can check the applicable refund policy and next steps.,private_policy_lookup,complaints,any,True,False,False
+SP0098,Return my money,en,refund_request,negative,Please share your order reference privately. We can check the applicable refund policy and next steps.,private_policy_lookup,complaints,any,True,False,False
+SP0099,How to return?,en,refund_request,negative,Please share your order reference privately. We can check the applicable refund policy and next steps.,private_policy_lookup,complaints,any,True,False,False
+SP0100,Cancel and refund,en,refund_request,negative,Please share your order reference privately. We can check the applicable refund policy and next steps.,private_policy_lookup,complaints,any,True,False,False
+SP0101,Refund not received,en,refund_request,negative,Please share your order reference privately. We can check the applicable refund policy and next steps.,private_policy_lookup,complaints,any,True,False,False
+SP0102,Can I exchange it?,en,refund_request,negative,Please share your order reference privately. We can check the applicable refund policy and next steps.,private_policy_lookup,complaints,any,True,False,False
+SP0103,Paise wapas karo,hinglish,refund_request,negative,Order reference DM mein bhejiye. Hum refund policy aur next steps check karenge.,private_policy_lookup,complaints,any,True,False,False
+SP0104,Refund chahiye,hinglish,refund_request,negative,Order reference DM mein bhejiye. Hum refund policy aur next steps check karenge.,private_policy_lookup,complaints,any,True,False,False
+SP0105,Return kaise karu,hinglish,refund_request,negative,Order reference DM mein bhejiye. Hum refund policy aur next steps check karenge.,private_policy_lookup,complaints,any,True,False,False
+SP0106,Order cancel karo,hinglish,refund_request,negative,Order reference DM mein bhejiye. Hum refund policy aur next steps check karenge.,private_policy_lookup,complaints,any,True,False,False
+SP0107,Refund nhi mila,hinglish,refund_request,negative,Order reference DM mein bhejiye. Hum refund policy aur next steps check karenge.,private_policy_lookup,complaints,any,True,False,False
+SP0108,Exchange hoga kya,hinglish,refund_request,negative,Order reference DM mein bhejiye. Hum refund policy aur next steps check karenge.,private_policy_lookup,complaints,any,True,False,False
+SP0109,पैसे वापस चाहिए,hi,refund_request,negative,कृपया ऑर्डर नंबर निजी संदेश में भेजें। हम रिफंड नीति की जांच करेंगे।,private_policy_lookup,complaints,any,True,False,False
+SP0110,रिफंड नहीं मिला,hi,refund_request,negative,कृपया ऑर्डर नंबर निजी संदेश में भेजें। हम रिफंड नीति की जांच करेंगे।,private_policy_lookup,complaints,any,True,False,False
+SP0111,ऑर्डर रद्द करें,hi,refund_request,negative,कृपया ऑर्डर नंबर निजी संदेश में भेजें। हम रिफंड नीति की जांच करेंगे।,private_policy_lookup,complaints,any,True,False,False
+SP0112,वापसी कैसे करें,hi,refund_request,negative,कृपया ऑर्डर नंबर निजी संदेश में भेजें। हम रिफंड नीति की जांच करेंगे।,private_policy_lookup,complaints,any,True,False,False
+SP0113,Where is my order?,en,delivery_enquiry,neutral,Please share your order reference privately so we can check the delivery status.,private_order_lookup,support,any,True,False,False
+SP0114,Delivery date?,en,delivery_enquiry,neutral,Please share your order reference privately so we can check the delivery status.,private_order_lookup,support,any,True,False,False
+SP0115,Order not received,en,delivery_enquiry,neutral,Please share your order reference privately so we can check the delivery status.,private_order_lookup,support,any,True,False,False
+SP0116,Track my order,en,delivery_enquiry,neutral,Please share your order reference privately so we can check the delivery status.,private_order_lookup,support,any,True,False,False
+SP0117,Do you deliver here?,en,delivery_enquiry,neutral,Please share your order reference privately so we can check the delivery status.,private_order_lookup,support,any,True,False,False
+SP0118,Shipping charges?,en,delivery_enquiry,neutral,Please share your order reference privately so we can check the delivery status.,private_order_lookup,support,any,True,False,False
+SP0119,Order kab aayega,hinglish,delivery_enquiry,neutral,"Order reference DM mein share kijiye, hum delivery status check karenge.",private_order_lookup,support,any,True,False,False
+SP0120,Delivery kab hogi,hinglish,delivery_enquiry,neutral,"Order reference DM mein share kijiye, hum delivery status check karenge.",private_order_lookup,support,any,True,False,False
+SP0121,Order nhi mila,hinglish,delivery_enquiry,neutral,"Order reference DM mein share kijiye, hum delivery status check karenge.",private_order_lookup,support,any,True,False,False
+SP0122,Tracking bhejo,hinglish,delivery_enquiry,neutral,"Order reference DM mein share kijiye, hum delivery status check karenge.",private_order_lookup,support,any,True,False,False
+SP0123,Pune me delivery hai kya,hinglish,delivery_enquiry,neutral,"Order reference DM mein share kijiye, hum delivery status check karenge.",private_order_lookup,support,any,True,False,False
+SP0124,Shipping kitni hai,hinglish,delivery_enquiry,neutral,"Order reference DM mein share kijiye, hum delivery status check karenge.",private_order_lookup,support,any,True,False,False
+SP0125,ऑर्डर कब आएगा,hi,delivery_enquiry,neutral,कृपया ऑर्डर नंबर निजी संदेश में भेजें ताकि हम डिलीवरी की स्थिति जांच सकें।,private_order_lookup,support,any,True,False,False
+SP0126,डिलीवरी कब होगी,hi,delivery_enquiry,neutral,कृपया ऑर्डर नंबर निजी संदेश में भेजें ताकि हम डिलीवरी की स्थिति जांच सकें।,private_order_lookup,support,any,True,False,False
+SP0127,ऑर्डर नहीं मिला,hi,delivery_enquiry,neutral,कृपया ऑर्डर नंबर निजी संदेश में भेजें ताकि हम डिलीवरी की स्थिति जांच सकें।,private_order_lookup,support,any,True,False,False
+SP0128,ट्रैकिंग भेजें,hi,delivery_enquiry,neutral,कृपया ऑर्डर नंबर निजी संदेश में भेजें ताकि हम डिलीवरी की स्थिति जांच सकें।,private_order_lookup,support,any,True,False,False
+SP0129,I want to buy,en,purchase_intent,positive,Thanks for your interest! Please tell us which product you would like to purchase.,private_sales_followup,sales,any,False,False,False
+SP0130,How to order?,en,purchase_intent,positive,Thanks for your interest! Please tell us which product you would like to purchase.,private_sales_followup,sales,any,False,False,False
+SP0131,Interested,en,purchase_intent,positive,Thanks for your interest! Please tell us which product you would like to purchase.,private_sales_followup,sales,any,False,False,False
+SP0132,Send buying link,en,purchase_intent,positive,Thanks for your interest! Please tell us which product you would like to purchase.,private_sales_followup,sales,any,False,False,False
+SP0133,Can I book it?,en,purchase_intent,positive,Thanks for your interest! Please tell us which product you would like to purchase.,private_sales_followup,sales,any,False,False,False
+SP0134,Need this product,en,purchase_intent,positive,Thanks for your interest! Please tell us which product you would like to purchase.,private_sales_followup,sales,any,False,False,False
+SP0135,Mujhe lena hai,hinglish,purchase_intent,positive,Interest ke liye thank you! Kaunsa product kharidna chahte hain?,private_sales_followup,sales,any,False,False,False
+SP0136,Order kaise karu,hinglish,purchase_intent,positive,Interest ke liye thank you! Kaunsa product kharidna chahte hain?,private_sales_followup,sales,any,False,False,False
+SP0137,Link bhejo,hinglish,purchase_intent,positive,Interest ke liye thank you! Kaunsa product kharidna chahte hain?,private_sales_followup,sales,any,False,False,False
+SP0138,Interested hu,hinglish,purchase_intent,positive,Interest ke liye thank you! Kaunsa product kharidna chahte hain?,private_sales_followup,sales,any,False,False,False
+SP0139,Book karna hai,hinglish,purchase_intent,positive,Interest ke liye thank you! Kaunsa product kharidna chahte hain?,private_sales_followup,sales,any,False,False,False
+SP0140,Ye chahiye,hinglish,purchase_intent,positive,Interest ke liye thank you! Kaunsa product kharidna chahte hain?,private_sales_followup,sales,any,False,False,False
+SP0141,मुझे खरीदना है,hi,purchase_intent,positive,रुचि दिखाने के लिए धन्यवाद! आप कौन सा प्रोडक्ट खरीदना चाहते हैं?,private_sales_followup,sales,any,False,False,False
+SP0142,ऑर्डर कैसे करें,hi,purchase_intent,positive,रुचि दिखाने के लिए धन्यवाद! आप कौन सा प्रोडक्ट खरीदना चाहते हैं?,private_sales_followup,sales,any,False,False,False
+SP0143,लिंक भेजें,hi,purchase_intent,positive,रुचि दिखाने के लिए धन्यवाद! आप कौन सा प्रोडक्ट खरीदना चाहते हैं?,private_sales_followup,sales,any,False,False,False
+SP0144,यह चाहिए,hi,purchase_intent,positive,रुचि दिखाने के लिए धन्यवाद! आप कौन सा प्रोडक्ट खरीदना चाहते हैं?,private_sales_followup,sales,any,False,False,False
+SP0145,Any discount?,en,discount_enquiry,neutral,Please share the product name so we can check whether any current offers apply.,verified_offer_lookup,sales,any,True,False,False
+SP0146,Coupon code?,en,discount_enquiry,neutral,Please share the product name so we can check whether any current offers apply.,verified_offer_lookup,sales,any,True,False,False
+SP0147,Best price?,en,discount_enquiry,neutral,Please share the product name so we can check whether any current offers apply.,verified_offer_lookup,sales,any,True,False,False
+SP0148,Any offer?,en,discount_enquiry,neutral,Please share the product name so we can check whether any current offers apply.,verified_offer_lookup,sales,any,True,False,False
+SP0149,Can you reduce the price?,en,discount_enquiry,neutral,Please share the product name so we can check whether any current offers apply.,verified_offer_lookup,sales,any,True,False,False
+SP0150,Discount milega,hinglish,discount_enquiry,neutral,"Product ka naam bataiye, hum available offers check karenge.",verified_offer_lookup,sales,any,True,False,False
+SP0151,Offer hai kya,hinglish,discount_enquiry,neutral,"Product ka naam bataiye, hum available offers check karenge.",verified_offer_lookup,sales,any,True,False,False
+SP0152,Coupon bhejo,hinglish,discount_enquiry,neutral,"Product ka naam bataiye, hum available offers check karenge.",verified_offer_lookup,sales,any,True,False,False
+SP0153,Kam price hoga kya,hinglish,discount_enquiry,neutral,"Product ka naam bataiye, hum available offers check karenge.",verified_offer_lookup,sales,any,True,False,False
+SP0154,Kuch kam karo,hinglish,discount_enquiry,neutral,"Product ka naam bataiye, hum available offers check karenge.",verified_offer_lookup,sales,any,True,False,False
+SP0155,छूट मिलेगी,hi,discount_enquiry,neutral,प्रोडक्ट का नाम बताएं ताकि हम उपलब्ध ऑफर जांच सकें।,verified_offer_lookup,sales,any,True,False,False
+SP0156,कोई ऑफर है,hi,discount_enquiry,neutral,प्रोडक्ट का नाम बताएं ताकि हम उपलब्ध ऑफर जांच सकें।,verified_offer_lookup,sales,any,True,False,False
+SP0157,कूपन कोड बताएं,hi,discount_enquiry,neutral,प्रोडक्ट का नाम बताएं ताकि हम उपलब्ध ऑफर जांच सकें।,verified_offer_lookup,sales,any,True,False,False
+SP0158,You are idiots,en,abusive_comment,negative,,moderation_review,moderation,any,False,True,False
+SP0159,Shut up idiots,en,abusive_comment,negative,,moderation_review,moderation,any,False,True,False
+SP0160,Stupid people,en,abusive_comment,negative,,moderation_review,moderation,any,False,True,False
+SP0161,You are disgusting,en,abusive_comment,negative,,moderation_review,moderation,any,False,True,False
+SP0162,Tum log bewakoof ho,hinglish,abusive_comment,negative,,moderation_review,moderation,any,False,True,False
+SP0163,Chup karo idiots,hinglish,abusive_comment,negative,,moderation_review,moderation,any,False,True,False
+SP0164,Tum sab pagal ho,hinglish,abusive_comment,negative,,moderation_review,moderation,any,False,True,False
+SP0165,Gali dene wale log,hinglish,abusive_comment,negative,,moderation_review,moderation,any,False,True,False
+SP0166,तुम लोग बेवकूफ हो,hi,abusive_comment,negative,,moderation_review,moderation,any,False,True,False
+SP0167,चुप करो बेवकूफ,hi,abusive_comment,negative,,moderation_review,moderation,any,False,True,False
+SP0168,Follow my page for followers,en,spam,neutral,,moderation_review,moderation,any,False,True,False
+SP0169,DM me to earn money,en,spam,neutral,,moderation_review,moderation,any,False,True,False
+SP0170,Visit my profile for free prizes,en,spam,neutral,,moderation_review,moderation,any,False,True,False
+SP0171,Buy followers now,en,spam,neutral,,moderation_review,moderation,any,False,True,False
+SP0172,Meri profile follow karo followers ke liye,hinglish,spam,neutral,,moderation_review,moderation,any,False,True,False
+SP0173,Paise kamane ke liye DM karo,hinglish,spam,neutral,,moderation_review,moderation,any,False,True,False
+SP0174,Free prize ke liye profile dekho,hinglish,spam,neutral,,moderation_review,moderation,any,False,True,False
+SP0175,फॉलोअर्स खरीदें,hi,spam,neutral,,moderation_review,moderation,any,False,True,False
+SP0176,पैसे कमाने के लिए डीएम करें,hi,spam,neutral,,moderation_review,moderation,any,False,True,False
+SP0177,Talk to a human,en,human_assistance,neutral,Of course. We can route your request to our support team. Please share your concern privately.,human_handover,support,any,False,False,False
+SP0178,Need an executive,en,human_assistance,neutral,Of course. We can route your request to our support team. Please share your concern privately.,human_handover,support,any,False,False,False
+SP0179,Connect me to support,en,human_assistance,neutral,Of course. We can route your request to our support team. Please share your concern privately.,human_handover,support,any,False,False,False
+SP0180,No bot please,en,human_assistance,neutral,Of course. We can route your request to our support team. Please share your concern privately.,human_handover,support,any,False,False,False
+SP0181,Executive se baat karni hai,hinglish,human_assistance,neutral,"Bilkul, hum aapki request support team ko route kar sakte hain. Apni problem DM mein bataiye.",human_handover,support,any,False,False,False
+SP0182,Insaan se baat karao,hinglish,human_assistance,neutral,"Bilkul, hum aapki request support team ko route kar sakte hain. Apni problem DM mein bataiye.",human_handover,support,any,False,False,False
+SP0183,Bot nahi chahiye,hinglish,human_assistance,neutral,"Bilkul, hum aapki request support team ko route kar sakte hain. Apni problem DM mein bataiye.",human_handover,support,any,False,False,False
+SP0184,Support se connect karo,hinglish,human_assistance,neutral,"Bilkul, hum aapki request support team ko route kar sakte hain. Apni problem DM mein bataiye.",human_handover,support,any,False,False,False
+SP0185,किसी अधिकारी से बात करनी है,hi,human_assistance,neutral,"ज़रूर, हम आपकी अनुरोध सहायता टीम तक पहुंचा सकते हैं। कृपया समस्या निजी संदेश में बताएं।",human_handover,support,any,False,False,False
+SP0186,बॉट से बात नहीं करनी,hi,human_assistance,neutral,"ज़रूर, हम आपकी अनुरोध सहायता टीम तक पहुंचा सकते हैं। कृपया समस्या निजी संदेश में बताएं।",human_handover,support,any,False,False,False
+SP0187,Hi,en,greeting,neutral,Hello! How can we help you today?,reply,none,any,False,False,False
+SP0188,Hello,en,greeting,neutral,Hello! How can we help you today?,reply,none,any,False,False,False
+SP0189,Hey,en,greeting,neutral,Hello! How can we help you today?,reply,none,any,False,False,False
+SP0190,Good morning,en,greeting,neutral,Hello! How can we help you today?,reply,none,any,False,False,False
+SP0191,👋,en,greeting,neutral,Hello! How can we help you today?,reply,none,any,False,False,False
+SP0192,Hii bhai,hinglish,greeting,neutral,"Hello! Bataiye, hum aapki kya help kar sakte hain?",reply,none,any,False,False,False
+SP0193,Namaste,hinglish,greeting,neutral,"Hello! Bataiye, hum aapki kya help kar sakte hain?",reply,none,any,False,False,False
+SP0194,Hello sir,hinglish,greeting,neutral,"Hello! Bataiye, hum aapki kya help kar sakte hain?",reply,none,any,False,False,False
+SP0195,Haan ji,hinglish,greeting,neutral,"Hello! Bataiye, hum aapki kya help kar sakte hain?",reply,none,any,False,False,False
+SP0196,नमस्ते,hi,greeting,neutral,नमस्ते! हम आपकी क्या मदद कर सकते हैं?,reply,none,any,False,False,False
+SP0197,हेलो,hi,greeting,neutral,नमस्ते! हम आपकी क्या मदद कर सकते हैं?,reply,none,any,False,False,False
+SP0198,सुप्रभात,hi,greeting,neutral,नमस्ते! हम आपकी क्या मदद कर सकते हैं?,reply,none,any,False,False,False
+SP0199,Great way to waste money,en,sarcastic_feedback,negative,We’d like to understand your experience better. Could you tell us what went wrong?,clarify_or_apologize,complaints,any,False,False,False
+SP0200,"Amazing quality, broke in one day",en,sarcastic_feedback,negative,We’d like to understand your experience better. Could you tell us what went wrong?,clarify_or_apologize,complaints,any,False,False,False
+SP0201,What a premium product 😂,en,sarcastic_feedback,negative,We’d like to understand your experience better. Could you tell us what went wrong?,clarify_or_apologize,complaints,any,False,False,False
+SP0202,Wah kya quality hai ek din me tut gaya,hinglish,sarcastic_feedback,negative,"Aapka experience samajhna chahenge. Kya problem hui, bata sakte hain?",clarify_or_apologize,complaints,any,False,False,False
+SP0203,Premium ke naam pe kachra,hinglish,sarcastic_feedback,negative,"Aapka experience samajhna chahenge. Kya problem hui, bata sakte hain?",clarify_or_apologize,complaints,any,False,False,False
+SP0204,Kya mast service hai reply hi nahi,hinglish,sarcastic_feedback,negative,"Aapka experience samajhna chahenge. Kya problem hui, bata sakte hain?",clarify_or_apologize,complaints,any,False,False,False
+SP0205,वाह क्या क्वालिटी है एक दिन में टूट गया,hi,sarcastic_feedback,negative,हम आपका अनुभव समझना चाहते हैं। कृपया बताएं क्या समस्या हुई।,clarify_or_apologize,complaints,any,False,False,False
+SP0206,प्रीमियम के नाम पर कचरा,hi,sarcastic_feedback,negative,हम आपका अनुभव समझना चाहते हैं। कृपया बताएं क्या समस्या हुई।,clarify_or_apologize,complaints,any,False,False,False

@@ -164,6 +164,7 @@ def test_takeover(client):
 
 
 def test_whatsapp_failure(monkeypatch):
+    monkeypatch.setenv("WHATSAPP_FORWARD_FROM", "2020-01-01T00:00:00+00:00")
     monkeypatch.setattr(jobs, "DEMO", False)
     monkeypatch.setattr(jobs, "approved", lambda kind: kind == "notify")
 

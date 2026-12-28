@@ -10,7 +10,19 @@ from sqlalchemy.exc import IntegrityError
 
 from app.agents.workflow import process
 from app.core.config import DEMO, env, seal
-from app.models import Account, Audit, Delivery, Job, Notice, Session, now, queue
+from app.models import (
+    Account,
+    Audit,
+    Comment,
+    Delivery,
+    Event,
+    Job,
+    Message,
+    Notice,
+    Session,
+    now,
+    queue,
+)
 from app.routes.api import api
 from app.schemas import Incoming
 from app.services.notification import delivery_error
@@ -100,6 +112,9 @@ def receipt(db, entry, value, status):
             ),
         ),
     )
+    from app.services.whatsapp import apply_status
+
+    apply_status(db, mid, state, errors)
     notice = db.query(Notice).filter_by(external=mid).with_for_update().first()
     detail = f"Notice {notice.id}" if notice else "External message"
     failure = ""
@@ -117,6 +132,10 @@ def receipt(db, entry, value, status):
     )
     if not notice:
         return
+    notice_status(db, notice, state, failure)
+
+
+def notice_status(db, notice, state, failure):
     # Only positive delivery evidence can supersede a failed send.
     rank = {"Accepted": 0, "Sent": 1, "Failed": 2, "Delivered": 3, "Read": 4}
     if rank[state] <= rank.get(notice.status, 0):
@@ -125,6 +144,23 @@ def receipt(db, entry, value, status):
     job = db.query(Job).filter_by(key=f"notify:{notice.id}").first()
     if job:
         job.state, job.error = ("Failed" if failure else "Done"), failure
+
+
+def reconcile_notice(db, notice):
+    """A signed callback can reach the ingest worker before the POST returns."""
+    for state in ("Sent", "Failed", "Delivered", "Read"):
+        signature = hashlib.sha256(f"wa:{notice.external}:{state}".encode()).hexdigest()
+        record = db.query(Delivery).filter_by(signature=signature).first()
+        if record:
+            from app.core.config import reveal
+
+            errors = json.loads(reveal(record.payload)).get("errors", [])
+            failure = ""
+            if state == "Failed":
+                failure = "Delivery failure " + (", ".join(
+                    delivery_error(e.get("code")) for e in errors if isinstance(e, dict)
+                ) or "without a code")
+            notice_status(db, notice, state, failure)
 
 
 def instagram_entry(db, entry, delivery_id, sample):
@@ -187,6 +223,31 @@ def instagram_entry(db, entry, delivery_id, sample):
             test=isolated,
         )
 
+    def media_id(value, test):
+        media = (value.get("media") or {}).get("id") or value.get("media_id")
+        if media or not account or test:
+            return str(media or "")
+        parent = value.get("parent_id") or (value.get("parent") or {}).get("id")
+        if parent:
+            saved = (
+                db.query(Comment.post)
+                .join(Message, Message.id == Comment.message)
+                .join(Event, Event.id == Message.event)
+                .filter(Event.account == account.id, Message.external == str(parent))
+                .scalar()
+            )
+            if saved:
+                return saved
+        if str(value.get("id", "")).isdigit() and not DEMO:
+            from app.integrations.social import ProviderError, graph
+
+            try:
+                data = graph(account, str(value["id"]), params={"fields": "media"})
+                return (data.get("media") or {}).get("id", "")
+            except ProviderError:
+                pass
+        return ""
+
     for change in entry.get("changes") or []:
         value = change.get("value") or {}
         if not isinstance(value, dict):
@@ -200,7 +261,7 @@ def instagram_entry(db, entry, delivery_id, sample):
                 value.get("text"),
                 value.get("id"),
                 entry.get("time"),
-                (value.get("media") or {}).get("id", ""),
+                media_id(value, test),
                 test,
             )
         elif change.get("field") == "messages":
@@ -230,6 +291,10 @@ def ingest(db, payload, delivery_id=None):
         for ch in entry.get("changes", []):
             v = ch.get("value", {})
             if ch.get("field") == "messages":
+                if payload.get("object") == "whatsapp_business_account" and not payload.get("is_test"):
+                    from app.services.whatsapp import receive
+
+                    receive(db, entry, v)
                 for status in v.get("statuses", []):
                     receipt(db, entry, v, status)
                 continue
@@ -256,9 +321,9 @@ def ingest(db, payload, delivery_id=None):
                     and v.get("comment_id")
                     and v.get("post_id")
                 ):
-                    from app.services.facebook_live import active, receive
-                    from app.integrations.sync import FB_FIELDS, facebook_item
                     from app.integrations import social
+                    from app.integrations.sync import FB_FIELDS, facebook_item
+                    from app.services.facebook_live import active, receive
 
                     if active(db, a, "Comment"):
                         cid = str(v["comment_id"])
@@ -288,8 +353,8 @@ def ingest(db, payload, delivery_id=None):
                             if not receive(db, a, item, "Comment") and (
                                 item.get("customer") or item.get("name")
                             ):
-                                from app.models import Message, Event
                                 from app.integrations.facebook_public import enrich
+                                from app.models import Event, Message
 
                                 src = (
                                     db.query(Message)
@@ -308,8 +373,8 @@ def ingest(db, payload, delivery_id=None):
 
                     cid = v.get("comment_id")
                     if cid and v.get("post_id") and v.get("message"):
-                        from app.services import automation
                         from app.integrations import social
+                        from app.services import automation
 
                         channel = automation.channel(db, a, "Comment")
                         trial = (
@@ -386,8 +451,8 @@ def ingest(db, payload, delivery_id=None):
             for item in entry.get("messaging", []):
                 m = item.get("message", {})
                 if a.platform == "Facebook":
-                    from app.services.facebook_live import active, receive
                     from app.integrations.sync import timestamp
+                    from app.services.facebook_live import active, receive
 
                     if any(
                         v.get("is_test") for v in (payload, entry, item, m)

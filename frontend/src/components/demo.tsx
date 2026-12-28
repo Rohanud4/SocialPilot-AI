@@ -201,6 +201,7 @@ export function Demo({ data, run, busy, go }: Props) {
   );
 }
 export function Composer({ data, busy, go }: Props) {
+  const [productSearch, searchProducts] = useState("");
   const [stage, progress] = useState("");
   const [error, report] = useState("");
   const submitting = useRef(false);
@@ -417,18 +418,50 @@ export function Composer({ data, busy, go }: Props) {
             />
             <label>
               Product
+              <input
+                placeholder="Search products"
+                value={productSearch}
+                onChange={(e) => searchProducts(e.target.value)}
+              />
               <select
+                value={form.product || ""}
                 onChange={(e) =>
                   set({ ...form, product: +e.target.value || null })
                 }
               >
                 <option value="">No product</option>
-                {data.products.map((p) => (
+                {data.products.filter((p) =>
+                  p.id === form.product ||
+                  p.name.toLowerCase().includes(productSearch.toLowerCase())
+                ).map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name}
                   </option>
                 ))}
               </select>
+              {(() => {
+                const p = data.products.find((item) => item.id === form.product);
+                const d = p?.details;
+                return d ? (
+                  <div>
+                    {/^https:\/\//.test(d.image || "") && (
+                      <img src={d.image} alt={p?.name || "Product"} width={100} />
+                    )}
+                    <p>{d.price ? "INR " + d.price : "Price unavailable"}
+                      {d.mrp && " · MRP INR " + d.mrp}
+                      {d.discount && " · " + d.discount}
+                    </p>
+                    <small>{d.summary}</small>
+                    {d.moq && <p>MOQ · {d.moq}</p>}
+                    {d.description && (
+                      <details>
+                        <summary>Product details</summary>
+                        <p>{String(d.description).replace(/<[^>]+>/g, " ")}</p>
+                      </details>
+                    )}
+                  </div>
+                ) : null;
+              })()}
             </label>
             {files.length > 1 && (
               <p>Carousel · {files.map((f) => f.name).join(" → ")}</p>

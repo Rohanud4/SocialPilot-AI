@@ -1,5 +1,5 @@
-import re
 import logging
+import re
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
 
@@ -8,18 +8,17 @@ import httpx
 from app.core.config import DEMO, MEDIA, MEDIA_BASE, approved, env, reveal, seal
 from app.models import (
     Account,
-    Customer,
     Comment,
+    Customer,
     Dept,
     Lead,
     Media,
     Message,
     Post,
-    Product,
     Thread,
 )
 from app.services.notification import delivery_error
-from app.services.security import digest, public_number, public_contact_request
+from app.services.security import digest, public_contact_request, public_number
 
 IG_MAX_CHECKS = 12
 GRAPH = "https://graph.facebook.com/" + env("META_API_VERSION", "v27.0") + "/"
@@ -79,7 +78,7 @@ def safe_reason(value):
     return " ".join(value.split())[:220]
 
 
-def request(method, url, token="", **options):
+def request(method, url, token="", *, response_observer=None, **options):
     headers = options.pop("headers", {})
     if token:
         headers["Authorization"] = "Bearer " + token
@@ -91,6 +90,26 @@ def request(method, url, token="", **options):
         if method == "GET" and url.startswith(YT):
             raise Wait("YouTube read interrupted") from None
         raise Unknown("Transport interrupted")
+    if response_observer is not None:
+        response_observer(r)
+    if url.startswith(GRAPH) and (
+        method == "DELETE"
+        or method == "POST"
+        and (
+            url.endswith("/messages")
+            or "hide" in (options.get("data") or {})
+            or "is_hidden" in (options.get("data") or {})
+        )
+    ):
+        logging.getLogger("uvicorn.error").info(
+            "Meta operation=%s HTTP=%d",
+            "private message"
+            if url.endswith("/messages")
+            else "delete"
+            if method == "DELETE"
+            else "visibility",
+            r.status_code,
+        )
     if method == "POST" and (
         url.endswith(("/comments", "/replies", "/comments/setModerationStatus"))
         or "hide" in (options.get("data") or {})
@@ -186,6 +205,14 @@ def request(method, url, token="", **options):
             raise ProviderError(
                 "Provider reported missing permission or access. Check app roles, granted scopes and App Review, then reconnect."
             )
+        if (
+            url.startswith(GRAPH)
+            and url.endswith("/messages")
+            and isinstance(code, int)
+        ):
+            raise ProviderError(
+                f"Meta messaging rejected the request (code {code}). Check recipient eligibility and private reply limits."
+            )
         if code == 100:
             raise ProviderError(
                 "Meta rejected a parameter. Check the account ID, media format and API version."
@@ -199,6 +226,8 @@ def request(method, url, token="", **options):
 def token(a):
     if not a or a.status == "Disconnected":
         raise ProviderError("Account disconnected")
+    if a.platform == "WhatsApp" and a.external == env("WHATSAPP_PHONE_NUMBER_ID") and env("WHATSAPP_ACCESS_TOKEN"):
+        return env("WHATSAPP_ACCESS_TOKEN")
     if a.expires and a.expires <= later(90):
         if a.platform != "YouTube" or not a.refresh:
             raise ProviderError("Token expired · reconnect")
@@ -694,8 +723,9 @@ def facebook_target(db, a, src, action):
         )
     elif action == "Restore" and node.get("is_hidden") is not True:
         raise ProviderError("The Facebook comment is no longer hidden. Sync comments.")
-    elif action == "Delete" and (not author or not node.get("can_remove")):
+    elif action == "Delete" and (not author or node.get("can_remove") is not True):
         raise ProviderError("Comment deletion unavailable.")
+    return node
 
 
 def reply(db, m):
@@ -713,8 +743,8 @@ def reply(db, m):
     if blocked:
         raise ProviderError(blocked)
     if m.sender == "AI" and (m.decision or {}).get("contactPrompt"):
-        from app.services.capture import allowed
         from app.models import Settings
+        from app.services.capture import allowed
 
         if not allowed(db.get(Settings, 1), a.platform) or c.consent == "no":
             raise ProviderError("Private contact collection paused or declined.")
@@ -724,7 +754,10 @@ def reply(db, m):
             raise ProviderError(reason)
     release_snapshot(db)
     body = reveal(m.body)
-    if m.kind == "Comment" and public_contact_request(body):
+    if m.kind == "Comment" and (
+        public_contact_request(body)
+        or (a.platform in ("Instagram", "Facebook") and public_number(body))
+    ):
         raise ProviderError(
             "Do not request phone numbers in public comments. Invite a private DM."
         )
@@ -779,6 +812,22 @@ def reply(db, m):
         raise ProviderError(
             "Messenger requires the optional pages_messaging permission."
         )
+    if (
+        private
+        and db.query(Message)
+        .filter(
+            Message.event == src.event,
+            Message.kind == m.kind,
+            Message.id != m.id,
+            (Message.external != "")
+            | Message.status.in_(("Sending", "Review", "Sent", "Delivery Verified")),
+        )
+        .first()
+    ):
+        raise ProviderError(
+            "Existing or uncertain private reply. Review before sending."
+        )
+    release_snapshot(db)
     recipient = {"comment_id": src.external} if private else {"id": c.external}
     return graph(
         a,
@@ -788,17 +837,62 @@ def reply(db, m):
     )["message_id"]
 
 
+def comment_present(a, path, target):
+    params = {"fields": "id", "limit": 100}
+    seen = set()
+    for _ in range(50):
+        data = graph(a, path, params=params)
+        if not isinstance(data.get("data"), list):
+            break
+        if any(item.get("id") == target for item in data["data"]):
+            return True
+        paging = data.get("paging") or {}
+        if not paging.get("next"):
+            return False
+        cursor = (paging.get("cursors") or {}).get("after")
+        if not cursor or cursor in seen:
+            break
+        seen.add(cursor)
+        params["after"] = cursor
+    raise ProviderError("Incomplete comment listing. Check Meta manually.")
+
+
 def moderate(db, r, c):
     if DEMO:
         return "Simulated " + r.action
     m = db.get(Message, c.message)
     a = db.get(Account, db.get(Customer, db.get(Thread, m.thread).customer).account)
     key = quote(m.external, safe="")
-    from app.services.engagement import unavailable
+    from app.services.engagement import unavailable, deletion_block
 
+    if r.action == "Delete" and a.platform != "YouTube":
+        if (
+            not r.authorized
+            or not approved("moderate")
+            or a.platform not in ("Instagram", "Facebook")
+        ):
+            raise ProviderError("Explicit Meta deletion approval required.")
+        if r.actor == "Violation policy":
+            from app.models import CommentCase
+            from app.services.engagement import violation_delete_allowed
+
+            case = db.query(CommentCase).filter_by(comment=c.id).first()
+            dm = (
+                db.get(Message, case.private_message)
+                if case and case.private_message
+                else None
+            )
+            if not dm or not violation_delete_allowed(db, c, m, case, dm):
+                raise ProviderError(
+                    "Automatic deletion eligibility changed. Review manually."
+                )
+        else:
+            reason = deletion_block(db, c, m)
+            if reason:
+                raise ProviderError(reason)
     blocked = unavailable(db, m, "Comment", moderation=True)
     if not blocked and a.platform == "Facebook":
-        facebook_target(db, a, m, r.action)
+        node = facebook_target(db, a, m, r.action)
     if blocked:
         raise ProviderError(blocked)
     release_snapshot(db)
@@ -825,8 +919,78 @@ def moderate(db, r, c):
         if response.status_code != 204:
             raise Unknown("Unconfirmed moderation")
     elif r.action == "Delete":
-        response = request("DELETE", GRAPH + key, token(a)).json()
+        if c.visibility == "Deleted" or c.status == "Deleted":
+            raise ProviderError("Already deleted.")
+        if a.platform == "Instagram":
+            node = graph(
+                a, key, params={"fields": "id,parent_id,media,hidden,text,from"}
+            )
+            if not c.post or (node.get("media") or {}).get("id") != c.post:
+                raise ProviderError("Cannot verify Instagram media for deletion.")
+            parent = node.get("parent_id")
+            owner = graph(a, quote(c.post, safe=""), params={"fields": "id,owner"})
+            if (
+                owner.get("id") != c.post
+                or (owner.get("owner") or {}).get("id") != a.external
+            ):
+                raise ProviderError("Cannot confirm Instagram media ownership.")
+        else:
+            parent = (node.get("parent") or {}).get("id")
+        author = (node.get("from") or {}).get("id")
+        customer = db.get(Customer, db.get(Thread, m.thread).customer)
+        if (
+            not author
+            or author != customer.external
+            or author in (a.external, a.page_id)
+            or node.get("id") != m.external
+            or node.get("text" if a.platform == "Instagram" else "message")
+            != reveal(m.body)
+        ):
+            raise ProviderError(
+                "Comment changed or author mismatch. Review before deletion."
+            )
+        # Hidden comments are absent from some Meta edges even while directly readable.
+        edge = quote(parent or c.post, safe="") + (
+            "/replies" if parent and a.platform == "Instagram" else "/comments"
+        )
+        hidden = node.get("hidden" if a.platform == "Instagram" else "is_hidden")
+        if hidden is not True and not comment_present(a, edge, m.external):
+            raise ProviderError("Comment absent before deletion. Check Meta.")
+        release_snapshot(db)
+
+        def record_delete_response(response):
+            r.result = f"DELETE HTTP {response.status_code}"
+            if response.is_error:
+                try:
+                    error = response.json().get("error") or {}
+                    for field in ("code", "error_subcode"):
+                        if type(error.get(field)) is int:
+                            r.result += f" · {field} {error[field]}"
+                except (ValueError, AttributeError):
+                    pass
+
+        result = request(
+            "DELETE", GRAPH + key, token(a), response_observer=record_delete_response
+        )
+        if not (r.result or "").startswith("DELETE HTTP"):
+            record_delete_response(result)
+        response = result.json()
     else:
+        if not r.authorized and a.platform == "Instagram":
+            node = graph(a, key, params={"fields": "id,text,media,hidden,from"})
+            author = (node.get("from") or {}).get("id")
+            if (
+                node.get("id") != m.external
+                or node.get("text") != reveal(m.body)
+                or not c.post
+                or (node.get("media") or {}).get("id") != c.post
+                or not author
+                or author in (a.external, a.page_id)
+                or node.get("hidden") is not False
+            ):
+                raise ProviderError(
+                    "Comment changed or visibility cannot be verified. Review manually."
+                )
         response = graph(
             a,
             key,
@@ -843,15 +1007,47 @@ def moderate(db, r, c):
         and not (isinstance(response, dict) and response.get("success") is True)
     ):
         raise Unknown("Unconfirmed moderation")
-    if a.platform == "Facebook" and r.action in ("Hide", "Restore"):
+    if r.action == "Delete":
+        r.result += " · success=true"
         try:
-            actual = graph(a, key, params={"fields": "id,is_hidden"})
+            # A missing list entry alone never establishes removal. Require the
+            # provider's delete success, a missing direct object AND an accessible edge.
+            probe = httpx.get(
+                GRAPH + key,
+                headers={"Authorization": "Bearer " + token(a)},
+                params={"fields": "id"},
+                timeout=8,
+            )
+            error = probe.json().get("error") or {}
+            r.result += f" · GET HTTP {probe.status_code} · code {error.get('code')}/{error.get('error_subcode')}"
+            if not (
+                probe.status_code in (400, 404)
+                and error.get("code") == 100
+                and error.get("error_subcode") == 33
+            ):
+                raise Unknown("Deletion readback inconclusive.")
+            if comment_present(a, edge, m.external):
+                raise Unknown("Comment still listed after deletion.")
+        except (
+            Wait,
+            ProviderError,
+            Unknown,
+            ValueError,
+            KeyError,
+            AttributeError,
+            httpx.HTTPError,
+        ) as exc:
+            raise Unknown("Deletion accepted. Removal unconfirmed.") from exc
+    if a.platform in ("Facebook", "Instagram") and r.action in ("Hide", "Restore"):
+        try:
+            field = "is_hidden" if a.platform == "Facebook" else "hidden"
+            actual = graph(a, key, params={"fields": "id," + field})
         except (ProviderError, Wait, Unknown) as exc:
-            raise Unknown("Check Facebook visibility before retrying.") from exc
-        if actual.get("id") != m.external or actual.get("is_hidden") is not (
+            raise Unknown("Check Meta visibility before retrying.") from exc
+        if actual.get("id") != m.external or actual.get(field) is not (
             r.action == "Hide"
         ):
-            raise Unknown("Facebook has not confirmed the visibility change.")
+            raise Unknown("Meta has not confirmed the visibility change.")
     return {"Hide": "Hidden", "Restore": "Visible", "Delete": "Deleted"}[r.action]
 
 
@@ -873,6 +1069,13 @@ def notify(db, n):
     )
     if not a:
         raise ProviderError("Connect the configured WhatsApp sender")
+    from app.services import notification as delivery
+
+    destination = reveal(dep.phone)
+    state = delivery.recipient_state(db, dep)
+    if not DEMO and (n.external or state == "Recipient opted out"):
+        raise ProviderError("Already submitted or recipient opted out")
+    active = not DEMO and state == "Active chat"
     template = env("WHATSAPP_TEST_TEMPLATE", "hello_world")
     components = []
     if n.lead:
@@ -885,9 +1088,8 @@ def notify(db, n):
             if l.intent == "Complaints"
             else "WHATSAPP_LEAD_TEMPLATE"
         )
-        if not template:
+        if not active and not template:
             raise ProviderError("Approved template required")
-        from app.services import notification as delivery
 
         values = delivery.values(db, dep, l)
         if not DEMO:
@@ -895,7 +1097,7 @@ def notify(db, n):
                 raise ProviderError("Already submitted or recipient is the customer")
             release_snapshot(db)
             try:
-                reason = delivery.verify_template(a, l)
+                reason = "" if active else delivery.verify_template(a, l)
             except (ProviderError, Unknown, KeyError, ValueError) as exc:
                 raise Wait(
                     "WhatsApp preflight blocked · "
@@ -916,6 +1118,9 @@ def notify(db, n):
                 or not dep.enabled
                 or not dep.optin
                 or not dep.phone
+                or reveal(dep.phone) != destination
+                or delivery.blockers(db,dep,l)
+                or (active and delivery.recipient_state(db,dep) != "Active chat")
                 or delivery.values(db, dep, l) != values
                 or reveal(dep.phone) == values[2]
             ):
@@ -929,21 +1134,17 @@ def notify(db, n):
                 ],
             }
         ]
-    data = graph(
-        a,
-        a.external + "/messages",
-        "POST",
-        json={
-            "messaging_product": "whatsapp",
-            "to": reveal(dep.phone).lstrip("+"),
-            "type": "template",
-            "template": {
-                "name": template,
-                "language": {"code": env("WHATSAPP_LANGUAGE", "en_US")},
-                "components": components,
-            },
-        },
-    )
+    payload = {"messaging_product":"whatsapp","to":destination.lstrip("+")}
+    if active:
+        body = delivery.render(values) if n.lead else f"SocialPilot AI · {dep.name} test notification"
+        payload.update(type="text",text={"body":body})
+    else:
+        payload.update(type="template",template={
+            "name": template,
+            "language": {"code": env("WHATSAPP_LANGUAGE", "en_US")},
+            "components": components,
+        })
+    data = graph(a, a.external + "/messages", "POST", json=payload)
     mid = data["messages"][0].get("id")
     if not mid:
         raise Unknown("WhatsApp acceptance unknown")
@@ -991,6 +1192,26 @@ def verify_reply(db, msg):
         from app.integrations.sync import pages
 
         ig = a.platform == "Instagram"
+        if ig:
+            # Instagram flattens nested replies under the top-level comment.
+            # Compare both objects directly, including media, owner and exact body.
+            fields = {"fields": "id,parent_id,media,hidden,text,from"}
+            source = graph(a, quote(src.external, safe=""), params=fields)
+            published = graph(a, quote(msg.external, safe=""), params=fields)
+            media_id = (source.get("media") or {}).get("id")
+            if (
+                source.get("id") == src.external
+                and published.get("id") == msg.external
+                and published.get("parent_id")
+                == (source.get("parent_id") or src.external)
+                and media_id
+                and (published.get("media") or {}).get("id") == media_id
+                and published.get("hidden") is False
+                and (published.get("from") or {}).get("id") == a.external
+                and published.get("text") == body
+            ):
+                return
+            raise Wait("Instagram has not confirmed this reply on the original thread.")
         path = quote(src.external, safe="") + ("/replies" if ig else "/comments")
         field = "text" if ig else "message"
         for v in pages(a, path, {"fields": "id,from," + field, "limit": 100}):

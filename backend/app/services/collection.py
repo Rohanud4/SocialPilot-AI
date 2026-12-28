@@ -94,9 +94,16 @@ def youtube_referral(x):
 
 
 def declined(t):
+    # Exclude device faults and missing model identifiers, not a later refusal.
+    t = re.sub(
+        r"\b(?:model|serial|order|tracking|part) number (?:nahi|nhi|nahin) (?:pata|mila|hai)\b"
+        r"|\b(?:phone|mobile) (?:nahi|nhi|nahin) (?:chal|chala|chalta|mil|hai|hua|ho)\b"
+        r"|\bno call (?:recording|feature|support)\b",
+        " ", t.casefold(),
+    )
     return bool(
         re.search(
-            r"(?:do not|don['’]t|won['’]t|cannot|can['’]t|prefer not to|not comfortable) (?:want to )?(?:share|give|provide|send)|no (?:calls?|thanks|number)|(?:number|phone|mobile) (?:nahi|nhi|nahin|नहीं|नको|नाही)|(?:chat|dm|text) only|कॉल नको|नंबर नहीं|do not call|don['’]t call|do not consent|don['’]t consent|no consent|stop calling|never call|call mat kar|कॉल मत|कॉल करू नका|फोन करू नका|फोन मत",
+            r"\b(?:do not|don['’]t|won['’]t|cannot|can['’]t|prefer not to|not comfortable) (?:want to )?(?:share|give|provide|send)\b|\bno (?:calls?|thanks|number)\b|\b(?:number|phone|mobile) (?:nahi|nhi|nahin|नहीं|नको|नाही)|\b(?:chat|dm|text) only\b|कॉल नको|नंबर नहीं|do not call|don['’]t call|do not consent|don['’]t consent|no consent|stop calling|never call|call mat kar|कॉल मत|कॉल करू नका|फोन करू नका|फोन मत",
             t,
         )
     )
@@ -189,6 +196,10 @@ def reply(x, body):
 
 
 def existing(x):
+    if x.intent == "Sales" and x.product and x.e.platform in ("Instagram", "Facebook"):
+        from app.services.interests import find
+
+        return find(x)
     query = (
         x.db.query(Lead)
         .filter_by(thread=x.th.id, intent=x.intent, department=x.th.department)
@@ -233,6 +244,8 @@ def callback_question(message):
     ) and not (DEMO and message.status == "Preview"):
         return False
     body = reveal(message.body)
+    if (message.decision or {}).get("callbackScope"):
+        return True
     from app.services.capture import COPY
 
     return any(
@@ -244,8 +257,8 @@ def callback_question(message):
     )
 
 
-def asked(x):
-    last = (
+def last_private(x):
+    return (
         x.db.query(Message)
         .filter(
             Message.thread == x.th.id,
@@ -255,7 +268,10 @@ def asked(x):
         .order_by(Message.id.desc())
         .first()
     )
-    return callback_question(last)
+
+
+def asked(x):
+    return callback_question(last_private(x))
 
 
 def product_label(x):
@@ -272,7 +288,7 @@ def product_label(x):
         ):
             return name.title()
     found = re.search(
-        r"(?i)\b(?:solar (?:cctv )?camera|wireless headphones|solar panel|security camera)\b",
+        r"(?i)\b(?:solara? (?:cctv )?camera|wireless headphones|solar panel|security camera)\b",
         text,
     )
     if found:

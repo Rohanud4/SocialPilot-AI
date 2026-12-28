@@ -30,3 +30,25 @@ node_modules/
 *.tsbuildinfo
 next-env.d.ts
 .env.local
+
+# Private exports, credentials and local data
+*.enc
+*.crt
+*.p12
+*.keystore
+*.sql.gz
+*.sqlite-wal
+*.sqlite-shm
+*.csv
+!/backend/data/gbru_all_products.csv
+!/backend/data/socialpilot_response_dataset.csv
+/legal-site/public/*
+!/legal-site/public/.gitkeep
+/.collaboration/
+/.local-*
+/backups/
+/exports/
+/uploads/
+/.vercel/
+coverage/
+dist/

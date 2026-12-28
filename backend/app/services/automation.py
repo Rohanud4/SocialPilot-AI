@@ -2,9 +2,10 @@
 
 import re
 import secrets
+
 from app.core.config import approved, reveal
-from app.models import Account, Audit, Message, ReplyChannel, Settings, now
 from app.integrations import social
+from app.models import Account, Audit, Message, ReplyChannel, Settings, now
 from app.services.security import add, require
 
 
@@ -129,7 +130,14 @@ def permitted(db, a, src, kind):
         dm = channel(db, a, "DM")
         public = channel(db, a, "Comment")
         return bool(
-            cfg.private
+            (
+                bool(
+                    (cfg.comment_policy or {}).get("callbackDM")
+                    and (cfg.comment_policy or {}).get("enabled")
+                )
+                if (src.decision or {}).get("callbackAck")
+                else cfg.private
+            )
             and all(
                 r and r.enabled and r.verified and src.source_time >= r.since
                 for r in (dm, public)
@@ -199,10 +207,16 @@ def outcome(db, msg, verified, detail):
         and row.enabled
         and msg.error != "Private contact collection paused or declined."
     ):
-        # Keep uncertain writes quarantined per message. A temporary failure
-        # must not silently shut down an already verified YouTube channel.
+        # Quarantine uncertain sends individually on verified channels.
         if not (
-            a.platform == "YouTube"
+            (
+                a.platform == "YouTube"
+                or (
+                    a.platform == "Instagram"
+                    and msg.kind == "Comment"
+                    and (detail == "Review" or (detail == "Verification failed" and msg.external))
+                )
+            )
             and row.verified
             and (
                 detail == "Review"

@@ -33,6 +33,7 @@ def fields(o, keys):
 
 
 def snapshot(db, u, limit=100, offset=0):
+    from app.services.notification import route_status
     hook = (env("META_WEBHOOK_BASE") or BASE).rstrip("/")
     admin = u.role == 1
 
@@ -284,11 +285,12 @@ def snapshot(db, u, limit=100, offset=0):
         if admin
         else {},
         accounts=[account(a) for a in rows(Account)] if admin else [],
-        products=[fields(p, "name") for p in db.query(Product)],
+        products=[fields(p, "name details") for p in db.query(Product)],
         departments=[
             dict(
                 **fields(d, "name enabled description keywords fallback optin"),
                 number=masked(d.phone) if admin else "",
+                whatsappRoute=route_status(db, d) if admin and not DEMO and d.name in ("Sales", "Complaints") else "",
             )
             for d in db.query(Dept).order_by(Dept.id)
         ],
@@ -330,6 +332,7 @@ def analytics(db, days=7):
             Instagram=0,
             Facebook=0,
             YouTube=0,
+            WhatsApp=0,
             Leads=0,
             Replies=0,
             Published=0,
@@ -361,7 +364,7 @@ def analytics(db, days=7):
         if sender == "Customer":
             metrics["Comments" if kind == "Comment" else "Direct messages"] += 1
             if bucket:
-                bucket[p] += 1
+                bucket[p] = bucket.get(p, 0) + 1
                 platforms[p] += 1
                 bucket["Comments"] += int(kind == "Comment")
         if sender == "AI" and status in ("Sent", "Delivery Verified", "Preview"):
